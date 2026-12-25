@@ -11,6 +11,8 @@
 - All audio synthesised. Captions, direction arc and failing lights stand in for sound.
 - `NIGHTFALL-demo.html` is the standalone demo. Rebuild it with `npm run demo` after client or shared changes.
 
+- Online copy, private to the owner: https://claude.ai/artifact/SzDzgZBUDh1PU2AJpExB3B (slug `d271de9a-852e-4702-86ce-95826637c46e`). After `npm run demo`, republish `NIGHTFALL-demo.html` to it as `index.html`. Not yet confirmed by a person that mouse capture works there.
+
 ## Not done
 - Multiplayer: no server exists. The Co-op button is disabled on purpose.
 - No human playtest yet, so difficulty is only tuned against the bot in `shared/src/bot.ts`.
