@@ -290,6 +290,14 @@ const scenarios = {
     await page.keyboard.up('KeyW');
     const b = await pos();
     assert(b.z < a.z - 0.7, 'W moves forward');
+    for (const [key, axis, sign] of [['KeyS', 'z', 1], ['KeyA', 'x', -1], ['KeyD', 'x', 1]]) {
+      const from = await pos();
+      await page.keyboard.down(key);
+      await page.waitForTimeout(350);
+      await page.keyboard.up(key);
+      const to = await pos();
+      assert((to[axis] - from[axis]) * sign > 0.4, `${key} moves the player`);
+    }
     const yaw = await sim(page, (g) => g.sim.player.yaw);
     await page.mouse.move(700, 400);
     await page.mouse.move(820, 400, { steps: 4 });
