@@ -13,7 +13,7 @@
 
 - Online copy, private to the owner: https://claude.ai/artifact/SzDzgZBUDh1PU2AJpExB3B (slug `d271de9a-852e-4702-86ce-95826637c46e`). After `npm run demo`, republish `NIGHTFALL-demo.html` to it as `index.html`. Not yet confirmed by a person that mouse capture works there.
 
-- `.github/workflows/deploy.yml` tests, builds and hosts the game on GitHub Pages on each push to `main`. Not run yet: the GitHub repository does not exist yet.
+- **Live:** https://prashant-thakur-dev.github.io/nightfall/ · code: https://github.com/prashant-thakur-dev/nightfall (public). `.github/workflows/deploy.yml` tests, builds and publishes on each push to `main`. The live link was checked in Chrome on 2026-12-25.
 
 ## Not done
 - Multiplayer: no server exists. The Co-op button is disabled on purpose.
