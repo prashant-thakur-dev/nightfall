@@ -7,7 +7,7 @@ A practical project starter pack for building a browser-based co-op horror game 
 - **Play online:** https://prashant-thakur-dev.github.io/nightfall/ (desktop browser, keyboard and mouse).
 - **Play offline:** double-click `PLAY-DEMO.bat` (Chrome on the fast GPU), or open `NIGHTFALL-demo.html` in any desktop Chromium browser. No server or install is needed.
 - **Develop:** `npm install`, then `npm run dev` and open http://localhost:5173.
-- **Check:** `npm run check` (types, lint, unit tests and 60 simulated rounds, one worker at low priority). With the dev server running, `npm run e2e -- controls` runs one browser scenario; `npm run fps` measures frame rate.
+- **Check:** `npm run check` (types, lint, unit tests and 60 simulated rounds, two workers at low priority). With the dev server running, `npm run e2e -- controls` runs one browser scenario; `npm run fps` measures frame rate.
 - **Rebuild the demo:** `npm run demo`.
 
 Current state and next steps: `memory/STATUS.md`. All art and sound is generated in code, so there are no third-party assets to credit.
@@ -56,7 +56,7 @@ Use **one coding agent at a time on the same working tree**. Do not let Antigrav
 
 - Browser-first, desktop keyboard/mouse controls for the initial showcase.
 - 1–4 players, with solo/local fallback so the game remains demonstrable if networking is unavailable.
-- 4–6 minute target round.
+- 5–10 minute target round.
 - A compact low-poly 3D research facility rather than a large open world.
 - Horror is the main experience; comedy comes from rare discoveries and risky utility items.
 - No account requirement, monetization, loot boxes, energy timers, or manipulative retention mechanics in the event build.

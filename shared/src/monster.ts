@@ -22,6 +22,8 @@ export interface MonsterContext {
   boxes: readonly Box[];
   nav: NavGrid;
   powered: boolean;
+  /** Set when it has had no contact for a while: a rough area to patrol next, never a sighting. */
+  stalk: Vec2 | null;
   emit: (e: SimEvent) => void;
   onHit: (target: MonsterTarget) => void;
 }
@@ -52,6 +54,8 @@ export class Monster {
   stunned = 0;
   /** A plunger is stuck to its face until it recovers. */
   plungered = false;
+  /** Seconds left standing still, watching someone wake up in a cage. */
+  staring = 0;
 
   private immune = 0;
   private stunnedBy: WeaponId | null = null;
@@ -117,10 +121,30 @@ export class Monster {
         this.search(dt, ctx, seen);
         break;
       case 'COOLDOWN':
+        if (this.staring > 0) {
+          this.staring -= dt;
+          break;
+        }
         if (this.blind) this.moveToGoal(dt, MONSTER.withdrawSpeed, ctx);
         if (this.stateTime >= this.cooldownFor) this.enter('PATROL', ctx);
         break;
     }
+  }
+
+  /** It has carried someone to a cage: stand at `at`, watch them, then leave. */
+  dropOff(at: Vec2, prisoner: Vec2, stare: number, seconds: number): void {
+    this.pos = { ...at };
+    this.yaw = Math.atan2(-(prisoner.x - at.x), -(prisoner.z - at.z));
+    this.state = 'COOLDOWN';
+    this.stateTime = 0;
+    this.cooldownFor = seconds;
+    this.staring = stare;
+    this.blind = true;
+    this.awareness = 0;
+    this.stunned = 0;
+    this.path = [];
+    this.repathIn = 0;
+    this.goal = this.farPoint();
   }
 
   /** Struck by a weapon from `from`. A recent stun reduces the next one to a flinch. */
@@ -238,7 +262,7 @@ export class Monster {
       this.yaw += Math.sin(this.stateTime * 1.7) * dt * 0.9;
       return;
     }
-    if (!this.goal) this.goal = this.nextPatrolPoint();
+    if (!this.goal) this.goal = this.nextPatrolPoint(ctx.stalk);
     if (this.moveToGoal(dt, ctx.powered ? MONSTER.poweredPatrolSpeed : MONSTER.patrolSpeed, ctx)) {
       this.goal = null;
       this.pause = MONSTER.patrolPause;
@@ -360,12 +384,19 @@ export class Monster {
     this.blind = true;
     this.awareness = 0;
     this.handledNoise = Math.max(this.handledNoise, ...ctx.noises.map((n) => n.id));
-    const far = PATROL_POINTS.filter((p) => dist(p, this.pos) >= MONSTER.withdrawDistance);
-    this.goal = far[Math.floor(this.rng() * far.length)];
+    this.goal = this.farPoint();
   }
 
-  private nextPatrolPoint(): Vec2 {
-    const options = PATROL_POINTS.map((_, i) => i).filter((i) => !this.recentPatrol.includes(i));
+  private farPoint(): Vec2 {
+    const far = PATROL_POINTS.filter((p) => dist(p, this.pos) >= MONSTER.withdrawDistance);
+    return far[Math.floor(this.rng() * far.length)];
+  }
+
+  private nextPatrolPoint(stalk: Vec2 | null): Vec2 {
+    let options = PATROL_POINTS.map((_, i) => i).filter((i) => !this.recentPatrol.includes(i));
+    if (stalk && this.rng() < MONSTER.stalkChance) {
+      options = options.sort((a, b) => dist(PATROL_POINTS[a], stalk) - dist(PATROL_POINTS[b], stalk)).slice(0, 3);
+    }
     const pick = options[Math.floor(this.rng() * options.length)];
     this.recentPatrol.push(pick);
     if (this.recentPatrol.length > 6) this.recentPatrol.shift();

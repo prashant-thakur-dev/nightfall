@@ -44,6 +44,15 @@ export class Inventory {
     this.readyAt[item] = now + ITEMS[item].cooldown;
   }
 
+  /** Lose everything in the active slot. */
+  confiscate(): ItemId | null {
+    const item = this.held?.item ?? null;
+    if (!item) return null;
+    this.slots[this.active] = null;
+    this.active = Math.max(0, this.slots.findIndex((s) => s !== null));
+    return item;
+  }
+
   /** Remove one charge. Returns false when the player does not own the item. */
   consume(item: ItemId): boolean {
     const i = this.slots.findIndex((s) => s?.item === item);

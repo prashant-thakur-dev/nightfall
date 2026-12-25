@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { dist, isClearWalk } from '../shared/src/collision';
-import { PLAYER } from '../shared/src/config';
-import { FUSEBOX_POS, PLAYER_SPAWN, SHUTTERS, SPOTS } from '../shared/src/map';
+import { INTERACT, PLAYER } from '../shared/src/config';
+import { CAGES, FUSEBOX_POS, PLAYER_SPAWN, SHUTTERS, SPOTS, WALL_SLOTS, tileAt, cellOf } from '../shared/src/map';
 import { NavGrid } from '../shared/src/nav';
 import { RoundSim } from '../shared/src/round';
 
@@ -13,8 +13,9 @@ it('every random spot can be picked up from several standing places', () => {
   for (const spot of [...SPOTS, FUSEBOX_POS]) {
     for (const p of sim.pickups) p.taken = true;
     for (const c of sim.components) c.taken = true;
+    sim.notes.length = sim.lockBoxes.length = 0;
     const isBox = spot === FUSEBOX_POS;
-    Object.assign(sim.pickups[0], spot, { taken: isBox });
+    Object.assign(sim.pickups[0], spot, { taken: isBox, locked: false });
     let good = 0;
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
@@ -32,5 +33,22 @@ it('every random spot can be picked up from several standing places', () => {
       if (sim.focus?.target.kind === (isBox ? 'fusebox' : 'item')) good++;
     }
     expect(good, JSON.stringify(spot)).toBeGreaterThanOrEqual(3);
+  }
+});
+
+it('every wall slot can be read from the open floor in front of it, and every cage lets you out onto floor', () => {
+  const nav = new NavGrid({ allowAirlock: false, blocked: [SHUTTERS[0], SHUTTERS[1]] });
+  const { boxes } = new RoundSim(1);
+  expect(WALL_SLOTS.length).toBeGreaterThan(30);
+  for (const w of WALL_SLOTS) {
+    const at = { x: w.x + w.nx * 0.97, z: w.z + w.nz * 0.97 };
+    expect(dist(at, w)).toBeLessThan(INTERACT.range);
+    expect(nav.findPath(PLAYER_SPAWN, at, boxes, PLAYER.radius).length, JSON.stringify(w)).toBeGreaterThan(0);
+  }
+  for (const c of CAGES) {
+    const cell = cellOf(c);
+    expect(tileAt(cell.r, cell.c)).toBe('K');
+    expect(nav.findPath(PLAYER_SPAWN, c.out, boxes, 0.45).length).toBeGreaterThan(0);
+    expect(isClearWalk(c.out, { x: c.out.x + 0.01, z: c.out.z }, boxes, 0.45)).toBe(true);
   }
 });

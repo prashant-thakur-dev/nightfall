@@ -1,7 +1,7 @@
 # Decisions and pitfalls
 
 ## Working on the owner's machine
-- 8 threads, Intel UHD plus GTX 1650. Heavy parallel testing drove the CPU to 100% and made the mouse lag. Run **one** test browser at a time, keep Vitest at 1 worker, use low process priority (the scripts do this), and stop dev and preview servers when finished.
+- 8 threads, Intel UHD plus GTX 1650. Heavy parallel testing drove the CPU to 100% and made the mouse lag. Run **one** test browser at a time, keep Vitest at 2 workers, use low process priority (the scripts do this), and stop dev and preview servers when finished.
 - Chrome picks the Intel GPU by default. `--force_high_performance_gpu` selects the NVIDIA one; tests and `PLAY-DEMO.bat` pass it.
 - Git was set up on 2026-12-25, branch `main`. The repository is public: commits must use the no-reply identity already set in this repo's local git config, never a personal email. The owner prefers playing online to running anything locally.
 - Commit messages carry no AI co-author lines (owner preference, 2026-12-25).
@@ -9,7 +9,11 @@
 ## Design choices
 - Rules live only in `shared/src` with a fixed 1/60 s step and a seeded RNG. The client never decides outcomes.
 - The monster knows only what it saw or heard. `goal` is set by a sighting or a noise, never by reading the player's position.
-- After a hit it withdraws 9 s; after a 20 s chase it withdraws 6 s. Without these, three hits landed in about 25 s.
+- After a catch it withdraws 13 s from the moment the player wakes; after a 20 s chase it withdraws 6 s. Without these, hits chained.
+- Light level: the owner found the first version too dark and the second too bright. `HEMI` in `Game.ts` sits just above the first version. Do not brighten it much.
+- A cage is a solid prop while empty; a caged player is simply held at its centre. Cages are low in collision so sight passes through the bars.
+- Puzzles take keyboard only, so the mouse can still look around while solving.
+- Scares are client-only theatre with no effect on the rules. The big one waits for the player to turn the view.
 - Break room has one table row. Two rows left a 0.9 m gap that fits the player (0.35 radius) but not the monster (0.45): a safe spot. Check new furniture for this.
 - `findPath` pushes targets out of walls and furniture by the walker's radius. Without it the monster stalls short of a player hugging furniture.
 - The first duck (vestibule) and first noodles (break room) are fixed spawns so everyone finds them; the rest are random.

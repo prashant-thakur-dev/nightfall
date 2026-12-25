@@ -1,6 +1,7 @@
 import { dist, hasLineOfSight } from './collision';
 import { BREAKER_POS, CONSOLE_POS, FUSEBOX_POS, LOCKERS, PATROL_POINTS, SHUTTERS, cellCenter } from './map';
 import { NavGrid } from './nav';
+import { Keypad } from './puzzles';
 import type { RoundSim } from './round';
 import type { PlayerInput, Vec2 } from './types';
 
@@ -15,6 +16,7 @@ export class Bot {
   private wasPressing = false;
   private refuge: Vec2 | null = null;
   private hiddenFor = 0;
+  private keyIn = 0;
 
   constructor(private readonly sim: RoundSim) {
     this.nav = new NavGrid({ allowAirlock: true, blocked: [SHUTTERS[sim.closedShutter]] });
@@ -24,14 +26,19 @@ export class Bot {
     const { sim } = this;
     const p = sim.player.pos;
     // Exercise the side quest and the tools as well as the main objective.
-    for (const want of [sim.pickups[0], ...sim.pickups.filter((i) => i.item === 'fuse' || i.item === 'map' || i.item === 'bat')]) {
-      if (!want.taken) return { at: { ...want, y: want.y + 0.15 }, interact: true };
+    const near = <T extends Vec2>(list: T[]) => list.sort((a, b) => dist(a, p) - dist(b, p))[0] as T | undefined;
+    if (sim.phase === 'COLLECT' || sim.lockBoxes.some((b) => !b.puzzle.solved)) {
+      const cell = near(sim.components.filter((c) => !c.taken && !c.locked));
+      if (cell) return { at: cell, interact: true };
+      const item = near(sim.pickups.filter((i) => !i.taken && !i.locked && ['fuse', 'map', 'bat', 'stapler', 'plunger', 'duck'].includes(i.item)
+        && !sim.inventory.slots.some((s) => s?.item === i.item)));
+      if (item) return { at: { ...item, y: item.y + 0.15 }, interact: true };
+      const unread = near(sim.notes.filter((n) => !n.read));
+      const box = near(sim.lockBoxes.filter((b) => !b.puzzle.solved && !(b.puzzle instanceof Keypad && unread)));
+      if (box) return { at: { ...box, y: box.y + 0.25 }, interact: true };
+      if (unread) return { at: unread, interact: true };
     }
-    if (!sim.lightsOn) return { at: FUSEBOX_POS, interact: true };
-    if (sim.phase === 'COLLECT') {
-      const left = sim.components.filter((c) => !c.taken).sort((a, b) => dist(a, p) - dist(b, p));
-      return { at: left[0], interact: true };
-    }
+    if (sim.hasFuse) return { at: FUSEBOX_POS, interact: true };
     if (sim.phase === 'BREAKER') return { at: BREAKER_POS, interact: true };
     if (sim.phase === 'SIGNAL') return { at: CONSOLE_POS, interact: true };
     if (sim.phase === 'UNLOCKING') return { at: cellCenter(13, 21), interact: false };
@@ -75,6 +82,14 @@ export class Bot {
       moveX: 0, moveY: 0, sprint: false, crouch: false, yaw: p.yaw, pitch: 0, interactPressed: false,
       interactHeld: false, usePressed: false, flashlightPressed: false, selectSlot: null,
     };
+    // Working a puzzle at roughly human speed.
+    if (sim.puzzle) {
+      this.keyIn -= dt;
+      const key = this.keyIn <= 0 || sim.cageLock ? sim.puzzle.hint() : null;
+      if (key) this.keyIn = 0.4;
+      input.puzzleKey = key;
+      return input;
+    }
     const hunted = m.state === 'CHASE';
     input.sprint = hunted;
 

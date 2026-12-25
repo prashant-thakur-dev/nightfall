@@ -1,18 +1,19 @@
 import {
-  DUCK, INTERACT, ITEMS, NOISE, NOODLES, PICKUP_INFO, PLAYER, ROUND, VENDING_KICKS, WEAPONS,
+  CAPTURE, DUCK, INTERACT, ITEMS, MONSTER, NOISE, NOODLES, PICKUP_INFO, PLAYER, PUZZLES, ROUND, VENDING_KICKS, WEAPONS,
 } from './config';
 import { dist, hasLineOfSight, resolveCircle, type Box } from './collision';
 import { Inventory } from './items';
 import {
-  BREAKER_POS, CONSOLE_POS, EXIT_POS, FUSEBOX_POS, GAGS, LOCKERS, MONSTER_SPAWNS, PLAYER_SPAWN, SHUTTERS, SPOTS,
-  STATIC_BOXES, cellOf, exitDoorBox, roomAt, shutterBox, tileAt, type Spot,
+  BREAKER_POS, CAGES, CONSOLE_POS, EXIT_POS, FUSEBOX_POS, GAGS, LOCKERS, MONSTER_SPAWNS, PLAYER_SPAWN, SHUTTERS, SPOTS,
+  STATIC_BOXES, WALL_SLOTS, cellOf, exitDoorBox, roomAt, shutterBox, tileAt, type Spot, type WallSlot,
 } from './map';
 import { Monster, type MonsterTarget } from './monster';
 import { NavGrid } from './nav';
 import { NoiseField } from './noise';
+import { BOX_PUZZLES, Keypad, Lock, SYMBOLS, createPuzzle, type Puzzle } from './puzzles';
 import { createRng, shuffled, type Rng } from './rng';
 import type {
-  Outcome, Phase, PickupId, PlayerInput, RoundStats, SimEvent, SlurpCancelReason, Vec2, WeaponId,
+  Outcome, Phase, PickupId, PlayerInput, RoomId, RoundStats, SimEvent, SlurpCancelReason, Vec2, WeaponId,
 } from './types';
 
 export interface PlayerState {
@@ -33,16 +34,31 @@ export interface PlayerState {
   compromised: boolean;
   /** Seconds of slurping left, or null. */
   slurp: number | null;
+  /** Cage id while locked in. */
+  cage: number | null;
 }
 
 export interface ComponentState extends Spot {
   id: number;
   taken: boolean;
+  /** Still inside a locked box. */
+  locked: boolean;
+}
+export interface LockBox extends Spot {
+  id: number;
+  puzzle: Puzzle;
+  reward: 'cell' | PickupId;
+}
+export interface CodeNote extends WallSlot {
+  symbol: string;
+  digit: number;
+  read: boolean;
 }
 export interface ItemPickup extends Spot {
   id: number;
   item: PickupId;
   taken: boolean;
+  locked: boolean;
 }
 export interface DuckState {
   id: number;
@@ -58,7 +74,7 @@ export interface DuckState {
   age: number;
 }
 
-type InteractKind = 'component' | 'item' | 'fusebox' | 'breaker' | 'console' | 'exit' | 'locker' | 'gag';
+type InteractKind = 'component' | 'item' | 'fusebox' | 'breaker' | 'console' | 'exit' | 'locker' | 'gag' | 'box' | 'note';
 export interface Interactable extends Spot {
   key: string;
   kind: InteractKind;
@@ -77,14 +93,22 @@ export interface Focus {
 
 /** Dealt out every round, besides the power cells. */
 const TOOLS: readonly PickupId[] = ['duck', 'noodles', 'plunger', 'bat', 'stapler'];
-const EXTRAS: readonly PickupId[] = ['fuse', 'map', 'duck', 'duck', 'noodles', 'plunger'];
+const EXTRAS: readonly PickupId[] = ['map', 'duck', 'noodles'];
+/** Height of a reward resting on an opened box. */
+export const BOX_TOP = 0.46;
 
 export class RoundSim {
   readonly seed: number;
   readonly rng: Rng;
   readonly closedShutter: number;
   readonly components: ComponentState[];
-  readonly pickups: ItemPickup[];
+  readonly pickups: ItemPickup[] = [];
+  readonly lockBoxes: LockBox[] = [];
+  readonly notes: CodeNote[] = [];
+  /** Bare walls dressed with posters this round. */
+  readonly posters: WallSlot[] = [];
+  /** Rooms walked through, for the map. */
+  readonly visited = new Set<RoomId>();
   readonly ducks: DuckState[] = [];
   readonly inventory = new Inventory();
   readonly noise = new NoiseField();
@@ -93,7 +117,7 @@ export class RoundSim {
   readonly player: PlayerState;
   readonly stats: RoundStats = {
     components: 0, hits: 0, chases: 0, ducksThrown: 0, noodlesSlurped: 0, hides: 0, weaponHits: 0,
-    lightsFixed: false, discoveries: [],
+    lightsFixed: false, puzzles: 0, discoveries: [],
   };
 
   boxes: Box[];
@@ -110,7 +134,15 @@ export class RoundSim {
   focus: Focus | null = null;
   consoleProgress = 0;
   vendingKicks = 0;
+  /** Box id of the open puzzle. */
+  activeBox: number | null = null;
+  cageLock: Lock | null = null;
+  /** Seconds left of being carried off, or null. */
+  taken: number | null = null;
 
+  private lastCage = -1;
+  private room: RoomId | null = null;
+  private lastContact = 0;
   private breakerProgress = 0;
   private consoleTickIn = 0;
   private regenIn = 0;
@@ -129,26 +161,45 @@ export class RoundSim {
     const spots = shuffled(SPOTS, this.rng);
     const take = (ok: (s: Spot) => boolean): Spot => spots.splice(Math.max(0, spots.findIndex(ok)), 1)[0];
 
-    // Power cells go to three different rooms, never the starting one.
+    // Five locked boxes in five different rooms, never the starting one. Nobody is told which holds what.
     const usedRooms = new Set<string>(['entry']);
     this.components = [];
-    while (this.components.length < ROUND.componentsRequired) {
+    const kinds = shuffled(BOX_PUZZLES, this.rng);
+    const rewards = shuffled<LockBox['reward']>(['cell', 'cell', 'cell', 'fuse', this.rng() < 0.5 ? 'bat' : 'stapler'], this.rng);
+    for (let id = 0; id < PUZZLES.boxes; id++) {
       const s = take((c) => !usedRooms.has(roomAt(c)));
       usedRooms.add(roomAt(s));
-      this.components.push({ x: s.x, y: s.y + 0.27, z: s.z, id: this.components.length, taken: false });
+      const reward = rewards[id];
+      this.lockBoxes.push({ ...s, id, puzzle: createPuzzle(kinds[id], this.rng), reward });
+      const top = { x: s.x, z: s.z, taken: false, locked: true };
+      if (reward === 'cell') this.components.push({ ...top, y: s.y + BOX_TOP + 0.27, id: this.components.length });
+      else this.pickups.push({ ...top, y: s.y + BOX_TOP, id: this.pickups.length, item: reward });
+    }
+
+    // The keypad's code is stuck to walls in three different rooms; other walls get posters.
+    const walls = shuffled(WALL_SLOTS, this.rng);
+    const keypad = this.lockBoxes.map((b) => b.puzzle).find((p) => p instanceof Keypad)!;
+    const noteRooms = new Set<string>();
+    const clear = (w: WallSlot) => [...this.notes, ...this.posters].every((o) => dist(o, w) > 2.5);
+    for (const w of walls) {
+      if (this.notes.length < PUZZLES.notes && !noteRooms.has(roomAt(w))) {
+        noteRooms.add(roomAt(w));
+        const i = this.notes.length;
+        this.notes.push({ ...w, symbol: SYMBOLS[i], digit: keypad.code[i], read: false });
+      } else if (this.posters.length < PUZZLES.posters && clear(w)) this.posters.push(w);
     }
 
     // One random tool waits near the start, so nobody sets out empty-handed. The rest go anywhere.
     const tools = shuffled(TOOLS, this.rng);
     const starter = take((c) => roomAt(c) === 'entry');
     const rest = [...tools.slice(1), ...EXTRAS];
-    this.pickups = [{ ...starter, id: 0, item: tools[0], taken: false }];
-    for (const item of rest) this.pickups.push({ ...take(() => true), id: this.pickups.length, item, taken: false });
+    this.pickups.push({ ...starter, id: this.pickups.length, item: tools[0], taken: false, locked: false });
+    for (const item of rest) this.pickups.push({ ...take(() => true), id: this.pickups.length, item, taken: false, locked: false });
 
     this.player = {
       pos: { ...PLAYER_SPAWN }, yaw: 0, pitch: 0, crouching: false, sprinting: false, moving: false,
       stamina: PLAYER.stamina, exhausted: false, health: PLAYER.health, invulnerable: 0, flashlight: true,
-      locker: null, compromised: false, slurp: null,
+      locker: null, compromised: false, slurp: null, cage: null,
     };
   }
 
@@ -176,6 +227,16 @@ export class RoundSim {
     }
 
     this.noise.prune(this.time);
+    if (this.taken !== null) {
+      this.taken -= dt;
+      if (this.taken <= 0) this.wakeInCage();
+      return;
+    }
+    if (this.puzzle) {
+      // The key that finishes a puzzle must not also grab the prize or switch items.
+      this.updatePuzzle(dt, input);
+      input = { ...input, interactPressed: false, interactHeld: false, usePressed: false, selectSlot: null };
+    }
     this.movePlayer(dt, input);
     this.updateInteraction(dt, input);
     this.updateItems(dt, input);
@@ -184,6 +245,7 @@ export class RoundSim {
     this.updateMonster(dt);
 
     if (this.outcome) return;
+    this.enterRoom();
     const cell = cellOf(this.player.pos);
     if (this.exitOpen && tileAt(cell.r, cell.c) === 'X') this.end('escaped');
     else if (this.timeLeft <= 0) this.end('timeout');
@@ -215,7 +277,7 @@ export class RoundSim {
     }
 
     const len = Math.hypot(input.moveX, input.moveY);
-    p.moving = len > 0.05 && p.locker === null;
+    p.moving = len > 0.05 && p.locker === null && !this.busy;
     p.crouching = input.crouch;
     const wantsSprint = input.sprint && p.moving && !p.crouching;
     if (wantsSprint && p.slurp !== null) this.cancelSlurp('sprint');
@@ -251,14 +313,109 @@ export class RoundSim {
     }
   }
 
+  private enterRoom(): void {
+    const room = roomAt(this.player.pos);
+    if (room === this.room) return;
+    this.room = room;
+    const first = !this.visited.has(room);
+    this.visited.add(room);
+    this.emit({ type: 'room', room, first });
+  }
+
+  // ----------------------------------------------------------------- puzzles
+
+  /** A puzzle or a cage has the player's hands. Looking around still works. */
+  get busy(): boolean {
+    return this.activeBox !== null || this.player.cage !== null;
+  }
+  /** Whatever the keys are operating right now. */
+  get puzzle(): Puzzle | null {
+    return this.cageLock ?? (this.activeBox === null ? null : this.lockBoxes[this.activeBox].puzzle);
+  }
+
+  private updatePuzzle(dt: number, input: PlayerInput): void {
+    const puzzle = this.puzzle;
+    if (!puzzle) return;
+    if (this.activeBox !== null) {
+      if (this.monster.state === 'CHASE') return this.closePuzzle('chase');
+      if (input.leavePressed) return this.closePuzzle('left');
+    }
+    const pad = puzzle.update(dt);
+    if (pad !== null) this.beep(pad);
+    const key = input.puzzleKey;
+    if (!key) return;
+    const result = puzzle.press(key);
+    if (result === 'none') return;
+    this.emit({ type: 'puzzle-press', kind: puzzle.kind, result, key });
+    if (puzzle.kind === 'memory' && result !== 'bad') this.beep(['up', 'left', 'down', 'right'].indexOf(key));
+    if (result === 'bad') this.noise.emit(this.player.pos, NOISE.puzzleBad, 'puzzle', this.time);
+    if (result !== 'solved') return;
+    if (this.cageLock) this.leaveCage();
+    else this.openBox();
+  }
+
+  private beep(pad: number): void {
+    this.noise.emit(this.player.pos, NOISE.puzzlePad, 'puzzle', this.time);
+    this.emit({ type: 'puzzle-pad', pad });
+  }
+
+  private closePuzzle(reason: 'left' | 'chase' | 'solved'): void {
+    this.activeBox = null;
+    this.emit({ type: 'puzzle-close', reason });
+  }
+
+  private openBox(): void {
+    const box = this.lockBoxes[this.activeBox!];
+    for (const it of [...this.components, ...this.pickups]) if (it.x === box.x && it.z === box.z) it.locked = false;
+    this.stats.puzzles++;
+    this.noise.emit(box, NOISE.boxOpen, 'puzzle', this.time);
+    this.closePuzzle('solved');
+    this.emit({ type: 'box-open', box: box.id, reward: box.reward });
+  }
+
+  private wakeInCage(): void {
+    const p = this.player;
+    this.taken = null;
+    const options = CAGES.filter((c) => c.id !== this.lastCage && dist(c, p.pos) > 6);
+    const cage = options[Math.floor(this.rng() * options.length)];
+    this.lastCage = cage.id;
+    p.pos = { x: cage.x, z: cage.z };
+    p.cage = cage.id;
+    p.flashlight = true;
+    this.cageLock = new Lock(this.rng);
+    const dx = cage.out.x - cage.x;
+    const dz = cage.out.z - cage.z;
+    this.monster.dropOff({ x: cage.x + dx * 0.95, z: cage.z + dz * 0.95 }, cage, CAPTURE.stare, CAPTURE.withdraw);
+    this.lastContact = this.time;
+    this.emit({ type: 'caged', cage: cage.id });
+    this.enterRoom();
+  }
+
+  private leaveCage(): void {
+    const p = this.player;
+    const cage = CAGES[p.cage!];
+    p.pos = { ...cage.out };
+    p.cage = null;
+    p.invulnerable = PLAYER.hitInvulnerable;
+    this.cageLock = null;
+    this.emit({ type: 'freed', cage: cage.id });
+  }
+
   // ------------------------------------------------------------- interaction
 
   private *interactables(): Generator<Interactable> {
     for (const c of this.components) {
-      if (!c.taken) yield { x: c.x, y: c.y, z: c.z, key: `component${c.id}`, kind: 'component', index: c.id, slack: 0.5 };
+      if (!c.taken && !c.locked) yield { x: c.x, y: c.y, z: c.z, key: `component${c.id}`, kind: 'component', index: c.id, slack: 0.5 };
     }
     for (const i of this.pickups) {
-      if (!i.taken) yield { x: i.x, y: i.y + 0.15, z: i.z, key: `item${i.id}`, kind: 'item', index: i.id, slack: 0.45 };
+      if (!i.taken && !i.locked) yield { x: i.x, y: i.y + 0.15, z: i.z, key: `item${i.id}`, kind: 'item', index: i.id, slack: 0.45 };
+    }
+    for (const b of this.lockBoxes) {
+      if (!b.puzzle.solved) yield { x: b.x, y: b.y + 0.25, z: b.z, key: `box${b.id}`, kind: 'box', index: b.id, slack: 0.55 };
+    }
+    for (let i = 0; i < this.notes.length; i++) {
+      const n = this.notes[i];
+      if (!n.read) yield { x: n.x, y: n.y, z: n.z, key: `note${i}`, kind: 'note', index: i, slack: 0.5 };
     }
     if (!this.lightsOn) yield { ...FUSEBOX_POS, key: 'fusebox', kind: 'fusebox', index: 0, slack: 0.7 };
     if (!this.powered) yield { ...BREAKER_POS, key: 'breaker', kind: 'breaker', index: 0, slack: 0.8 };
@@ -307,6 +464,11 @@ export class RoundSim {
 
   private updateInteraction(dt: number, input: PlayerInput): void {
     const p = this.player;
+    if (this.busy) {
+      this.focus = null;
+      this.breakerProgress = 0;
+      return;
+    }
     if (p.locker !== null) {
       this.focus = {
         target: { ...LOCKERS[p.locker], y: 1.3, key: 'leave', kind: 'locker', index: p.locker, slack: 1 },
@@ -350,6 +512,12 @@ export class RoundSim {
         break;
       case 'item':
         text = `Take ${PICKUP_INFO[this.pickups[target.index].item].name}`;
+        break;
+      case 'box':
+        text = `Crack the locked box: ${this.lockBoxes[target.index].puzzle.view().title}`;
+        break;
+      case 'note':
+        text = 'Read the sticky note';
         break;
       case 'fusebox':
         ready = this.hasFuse;
@@ -401,6 +569,16 @@ export class RoundSim {
       }
       it.taken = true;
       this.emit({ type: 'item-pickup', item: it.item, first: this.discover(it.item) });
+    } else if (target.kind === 'box') {
+      const { puzzle } = this.lockBoxes[target.index];
+      if (this.player.slurp !== null) this.cancelSlurp('manual');
+      this.activeBox = target.index;
+      puzzle.open();
+      this.emit({ type: 'puzzle-open', box: target.index, kind: puzzle.kind });
+    } else if (target.kind === 'note') {
+      const n = this.notes[target.index];
+      n.read = true;
+      this.emit({ type: 'note', symbol: n.symbol, digit: n.digit });
     } else if (target.kind === 'fusebox') {
       this.fixLights();
     } else if (target.kind === 'locker') {
@@ -492,6 +670,7 @@ export class RoundSim {
 
   private updateItems(dt: number, input: PlayerInput): void {
     const p = this.player;
+    if (this.busy) return;
     if (input.selectSlot !== null && input.selectSlot !== this.inventory.active) {
       if (p.slurp !== null) this.cancelSlurp('manual');
       this.inventory.select(input.selectSlot);
@@ -632,7 +811,7 @@ export class RoundSim {
     const p = this.player;
     return {
       pos: p.pos, crouching: p.crouching, flashlight: p.flashlight || this.lightsOn,
-      hidden: p.locker !== null && !p.compromised, invulnerable: p.invulnerable > 0,
+      hidden: (p.locker !== null && !p.compromised) || p.cage !== null, invulnerable: p.invulnerable > 0,
     };
   }
 
@@ -644,9 +823,11 @@ export class RoundSim {
       boxes: this.boxes,
       nav: this.monsterNav,
       powered: this.powered,
+      stalk: this.time - this.lastContact > MONSTER.stalkAfter && this.player.locker === null ? this.player.pos : null,
       emit: (e) => {
         if (e.type === 'monster-state' && e.to === 'CHASE') {
           this.stats.chases++;
+          this.lastContact = this.time;
           if (this.player.slurp !== null) this.cancelSlurp('chase');
         }
         this.emit(e);
@@ -667,6 +848,13 @@ export class RoundSim {
     p.exhausted = false;
     this.stats.hits++;
     this.emit({ type: 'hit', health: p.health });
-    if (p.health <= 0) this.end('caught');
+    if (this.activeBox !== null) this.closePuzzle('chase');
+    if (p.health <= 0) {
+      this.end('caught');
+      return;
+    }
+    this.taken = CAPTURE.face + CAPTURE.dark;
+    this.focus = null;
+    this.emit({ type: 'taken', confiscated: this.inventory.confiscate() });
   }
 }

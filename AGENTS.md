@@ -50,7 +50,7 @@ If code conflicts with a design document, do not silently guess. Identify the co
 ## Scope guardrails
 - Do not build a huge open world, complex crafting tree, voice chat, accounts, matchmaking service, multiple monsters or procedural infinite maps for the first playable version.
 - Do not implement network multiplayer before a local single-player loop is playable and testable.
-- Do not add random jump scares that obscure controls or cause unfair damage.
+- Jump scares are wanted (owner request, 2026-12-25), but they must stay harmless: no damage, never during a chase, a cage or an open puzzle, always switchable off in Settings.
 - Do not add joke items that permanently disable the monster, guarantee escape or let one player grief the whole team.
 - Never claim that multiplayer works until at least two independent browser clients have connected to the same room and exchanged validated game state.
 

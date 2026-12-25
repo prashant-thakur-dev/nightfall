@@ -20,7 +20,7 @@ function setup(spawn: Vec2, playerAt: Vec2, hidden = false) {
   const ctx: MonsterContext = {
     now: 0, targets: [target], noises: noise.events, boxes: STATIC_BOXES,
     nav: new NavGrid({ allowAirlock: false, blocked: [SHUTTERS[0]] }),
-    powered: false, emit: (e) => events.push(e), onHit: () => { hits++; },
+    powered: false, stalk: null, emit: (e) => events.push(e), onHit: () => { hits++; },
   };
   const run = (seconds: number, until?: () => boolean) => {
     for (let t = 0; t < seconds; t += DT) {

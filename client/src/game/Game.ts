@@ -1,21 +1,27 @@
 import * as THREE from 'three';
-import { NOODLES, PICKUP_INFO, PLAYER } from '../../../shared/src/config';
+import { CAPTURE, NOODLES, PICKUP_INFO, PLAYER } from '../../../shared/src/config';
 import { hasLineOfSight } from '../../../shared/src/collision';
 import {
-  BREAKER_POS, CONSOLE_POS, EXIT_POS, LOCKERS, ROOM_NAMES, WALL_HEIGHT, cellCenter, roomAt,
+  CAGES, EXIT_POS, LOCKERS, ROOM_NAMES, WALL_HEIGHT, cellCenter, cellOf, roomAt,
 } from '../../../shared/src/map';
 import { RoundSim } from '../../../shared/src/round';
+import { createRng, shuffled } from '../../../shared/src/rng';
+import { Lock, type BoxPuzzle } from '../../../shared/src/puzzles';
 import type { ItemId, PlayerInput, SimEvent, Vec2, WeaponId } from '../../../shared/src/types';
 import type { Settings } from '../app/settings';
 import { AudioManager } from './audio/AudioManager';
 import { InputManager } from './InputManager';
 import { Minimap } from './minimap';
+import { Scares, type ScareView } from './scares';
 import type { HudStore, RoundResult, Threat, Toast } from './store';
 import { buildWorld, type WorldView } from './world/buildWorld';
+import { createLockbox, createPhantom, type BoxModel } from './world/horror';
 import { createFlashlight, createItem, createMonster, createPowerCell, type MonsterModel } from './world/models';
-import { haloTexture } from './world/textures';
+import { MEME_COUNT, haloTexture, memeTexture, noteTexture } from './world/textures';
 
 const STEP = 1 / 60;
+/** Base light level. Dark enough to need the torch, light enough to find a doorway. */
+const HEMI = { dark: 0.68, powered: 0.95, fixed: 2 };
 type Mode = 'attract' | 'waiting' | 'playing' | 'paused' | 'ending';
 
 export interface GameCallbacks {
@@ -29,7 +35,15 @@ export interface Overlay {
   markerLabel: HTMLElement;
   danger: HTMLElement;
   map: HTMLCanvasElement;
+  needle: HTMLElement;
+  zone: HTMLElement;
 }
+const DARK_LINES = [
+  'skill issue', 'Kevin has added you to a group: “Cage”', 'You have been invited to a meeting you cannot leave.', 'Loading screen tip: do not get caught.',
+  'bruh.', 'He was not, in fact, just a coat rack.', 'Your free trial of freedom has ended.',
+];
+const WRONG_LINES = ['Bruh.', 'Task failed successfully.', 'Emotional damage.', 'Confidently incorrect.', 'Kevin heard that. Kevin is disappointed.'];
+const SOLVED_LINES = ['Big brain.', 'Achievement unlocked: literacy.', 'Stonks.', 'They said the degree was useless.', 'Speedrunners hate this one trick.'];
 const HELD_SCALE: Record<ItemId, number> = { duck: 0.42, noodles: 0.55, plunger: 0.62, bat: 0.62, stapler: 0.75 };
 const isWeapon = (i: ItemId): i is WeaponId => i === 'plunger' || i === 'bat' || i === 'stapler';
 
@@ -96,6 +110,16 @@ export class Game {
   private swinging: WeaponId | null = null;
   private minimap!: Minimap;
   private bigMap = false;
+  private scares!: Scares;
+  private lockBoxes: BoxModel[] = [];
+  private boxOpen: number[] = [];
+  private beepIn = 3;
+  /** Seconds left with every light out. */
+  private dimFor = 0;
+  /** Cage door last forced open. */
+  private openCage = -1;
+  private confiscated: ItemId | null = null;
+  private lineAt = Math.floor(Math.random() * 100);
   private lightsAt = 0;
   /** Last frame's view of the plunger, so its removal can be heard. */
   private plungerWorn = false;
@@ -150,16 +174,16 @@ export class Game {
     disposeTree(this.scene);
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x030506);
-    this.scene.fog = new THREE.FogExp2(0x070c10, 0.036);
+    this.scene.fog = new THREE.FogExp2(0x05090c, 0.05);
     this.sim = new RoundSim(seed);
     this.minimap = new Minimap(this.sim);
     this.bigMap = false;
     this.world = buildWorld(this.sim.closedShutter);
     this.scene.add(this.world.group);
 
-    this.hemi = new THREE.HemisphereLight(0xb4ced6, 0x57483a, 1.3);
+    this.hemi = new THREE.HemisphereLight(0xa6c4ce, 0x36291f, HEMI.dark);
     this.scene.add(this.hemi);
-    this.spot = new THREE.SpotLight(0xfff0d2, 0, 30, 0.72, 0.85, 1.15);
+    this.spot = new THREE.SpotLight(0xfff0d2, 0, 25, 0.57, 0.75, 1.22);
     this.spot.shadow.mapSize.set(1024, 1024);
     this.spot.shadow.camera.near = 0.3;
     this.spot.shadow.bias = -0.002;
@@ -180,17 +204,20 @@ export class Game {
     this.cells.clear();
     this.items.clear();
     this.ducks.clear();
+    this.dressRound();
     for (const c of this.sim.components) {
       const g = createPowerCell();
       g.position.set(c.x, c.y, c.z);
       g.add(glow(0x39e6ff, 1.7));
+      g.visible = !c.locked;
       this.cells.set(c.id, g);
       this.scene.add(g);
     }
     for (const p of this.sim.pickups) {
       const g = createItem(p.item);
       g.position.set(p.x, p.y, p.z);
-      g.add(glow(p.item === 'fuse' || p.item === 'map' ? 0x7dff9a : p.item === 'duck' || p.item === 'noodles' ? 0xffc04a : 0xff7a5a, 1));
+      g.add(glow(p.item === 'fuse' || p.item === 'map' ? 0x7dff9a : p.item === 'duck' || p.item === 'noodles' ? 0xffc04a : 0xff7a5a, 0.8));
+      g.visible = !p.locked;
       this.items.set(p.id, g);
       this.scene.add(g);
     }
@@ -223,11 +250,66 @@ export class Game {
 
     this.accumulator = 0;
     this.eye = PLAYER.eye;
-    this.shake = this.throwAnim = this.swingAnim = this.lightsAt = this.vendingShake = this.doorOpen = this.bobAmount = 0;
+    this.shake = this.throwAnim = this.swingAnim = this.lightsAt = this.vendingShake = this.doorOpen = this.bobAmount = this.dimFor = 0;
+    this.openCage = -1;
+    this.beepIn = 3;
     this.toasts = [];
     this.captions = [];
     this.lastStepCaption = -10;
     this.remember();
+  }
+
+  /** Locked boxes, code notes, posters and the thing that is not Kevin. */
+  private dressRound(): void {
+    const { sim } = this;
+    this.lockBoxes = sim.lockBoxes.map((b) => {
+      const box = createLockbox(b.puzzle.kind as BoxPuzzle);
+      box.root.position.set(b.x, b.y, b.z);
+      // The panel faces the nearest open floor.
+      const cell = cellOf(b);
+      const free = ([[1, 0], [0, 1], [0, -1], [-1, 0]] as const).filter(([dr, dc]) => sim.monsterNav.isOpen(cell.r + dr, cell.c + dc))
+        .map(([dr, dc]) => cellCenter(cell.r + dr, cell.c + dc)).sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z))[0];
+      if (free) box.root.rotation.y = Math.round(Math.atan2(free.x - b.x, free.z - b.z) / (Math.PI / 2)) * (Math.PI / 2);
+      this.scene.add(box.root);
+      return box;
+    });
+    this.boxOpen = sim.lockBoxes.map(() => 0);
+    const hang = (s: { x: number; y: number; z: number; nx: number; nz: number }, w: number, h: number, map: THREE.Texture, glow: number, tilt: number) => {
+      const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map, emissive: glow, color: 0x6e6e6e }));
+      o.position.set(s.x + s.nx * 0.01, s.y, s.z + s.nz * 0.01);
+      o.rotation.set(0, Math.atan2(s.nx, s.nz), tilt);
+      this.scene.add(o);
+    };
+    for (const n of sim.notes) hang(n, 0.36, 0.36, noteTexture(n.symbol, n.digit), 0x4a4010, 0.07);
+    const memes = shuffled(Array.from({ length: MEME_COUNT }, (_, i) => i), createRng(sim.seed));
+    sim.posters.forEach((s, i) => hang(s, 0.8, 1, memeTexture(memes[i]), 0x14120f, (i % 3 - 1) * 0.03));
+
+    const phantom = createPhantom();
+    this.scene.add(phantom.root);
+    this.scares = new Scares({
+      audio: this.audio, phantom,
+      caption: (text, at) => this.caption(text, at),
+      dim: (s) => { this.dimFor = Math.max(this.dimFor, s); },
+      shake: (n) => { if (!this.settings.reducedMotion) this.shake = Math.max(this.shake, n); },
+      calm: () => this.settings.reducedMotion,
+      enabled: () => this.settings.jumpScares,
+    });
+  }
+
+  /** What the scare director may know. Also used by the browser test. */
+  scareView(): ScareView {
+    const { sim } = this;
+    const m = sim.monster;
+    const near = Math.hypot(m.pos.x - sim.player.pos.x, m.pos.z - sim.player.pos.z) < 7;
+    return {
+      pos: sim.player.pos, yaw: this.input.yaw, eye: this.eye, boxes: sim.boxes, busy: sim.busy,
+      quiet: this.mode !== 'playing' || near || m.state === 'CHASE' || sim.taken !== null || sim.player.cage !== null
+        || sim.player.locker !== null || sim.phase === 'UNLOCKING' || sim.phase === 'ESCAPE',
+    };
+  }
+
+  private line(from: readonly string[]): string {
+    return from[this.lineAt++ % from.length];
   }
 
   /** Build a fresh round and ask for the mouse. Call from a user gesture. */
@@ -277,7 +359,7 @@ export class Game {
     this.input.sensitivity = s.sensitivity;
     this.audio.apply(s);
     this.spot.castShadow = !s.lowQuality;
-    this.renderer.toneMappingExposure = 1.35 * s.brightness;
+    this.renderer.toneMappingExposure = 1.2 * s.brightness;
     this.resize();
   }
 
@@ -324,11 +406,12 @@ export class Game {
     this.clock += dt;
 
     if (this.mode === 'playing') {
+      this.scares.update(dt, this.scareView());
       this.accumulator += dt * this.timeScale;
       while (this.accumulator >= STEP && !this.sim.outcome) {
         this.accumulator -= STEP;
         this.remember();
-        const input = this.inputSource?.(this.sim) ?? this.input.sample(this.sim.inventory);
+        const input = this.inputSource?.(this.sim) ?? this.input.sample(this.sim.inventory, this.sim.puzzle !== null);
         if (this.inputSource) {
           this.input.yaw = input.yaw;
           this.input.pitch = input.pitch;
@@ -343,7 +426,7 @@ export class Game {
 
     this.present(dt);
     this.renderer.render(this.scene, this.camera);
-    this.hudIn -= dt;
+    this.hudIn = this.sim.puzzle ? 0 : this.hudIn - dt;
     if (this.hudIn <= 0 && this.mode !== 'attract') {
       this.hudIn = 0.1;
       this.publish();
@@ -541,10 +624,72 @@ export class Game {
         break;
       case 'hit':
         audio.hit();
+        audio.lunge(m);
         this.shake = this.settings.reducedMotion ? 0 : 1;
-        if (e.health > 0) {
-          this.toast('warn', e.health === 1 ? 'One more hit ends this' : 'It got you', 'It is backing off. Move, now!', 3.5);
+        break;
+      case 'taken':
+        this.confiscated = e.confiscated;
+        this.lineAt++;
+        audio.growl(m, true);
+        audio.dragged();
+        this.caption('You are dragged across the floor', undefined, 3.5);
+        break;
+      case 'caged': {
+        const cage = CAGES[e.cage];
+        this.openCage = -1;
+        this.input.yaw = Math.atan2(-(cage.out.x - cage.x), -(cage.out.z - cage.z));
+        this.input.pitch = 0.12;
+        this.remember();
+        audio.growl(sim.monster.pos, false);
+        this.caption('Slow breathing. It is watching you wake', sim.monster.pos, 3);
+        this.toast('warn', sim.player.health === 1 ? 'Last chance' : 'Kevin locked you up', sim.player.health === 1 ? 'If he catches you again, he keeps you.' : 'He leaves when he gets bored. Pick the lock.', 6);
+        break;
+      }
+      case 'freed':
+        this.openCage = e.cage;
+        this.remember();
+        audio.cageOpen();
+        this.toast('info', 'Cage open', 'Quietly, now.', 3);
+        break;
+      case 'puzzle-open':
+        audio.click();
+        break;
+      case 'puzzle-close':
+        if (e.reason === 'chase') this.toast('warn', 'It is coming! Leave the box', undefined, 2.5);
+        break;
+      case 'puzzle-press':
+        if (e.result === 'move') audio.tick();
+        else if (e.result === 'act' && e.kind !== 'memory') audio.clunk();
+        else if (e.result === 'good') audio.step();
+        else if (e.result === 'bad') {
+          if (e.kind === 'lock') audio.rattle();
+          else {
+            audio.wrong();
+            audio.boom();
+            this.toast('joke', this.line(WRONG_LINES), undefined, 2.2);
+          }
+          this.caption(e.kind === 'lock' ? 'The bars rattle, loudly' : 'A loud, judgemental buzz');
         }
+        break;
+      case 'puzzle-pad':
+        audio.pad(e.pad);
+        break;
+      case 'box-open': {
+        const b = sim.lockBoxes[e.box];
+        audio.boxOpen(b);
+        for (const c of sim.components) if (!c.taken && !c.locked) this.cells.get(c.id)!.visible = true;
+        for (const p of sim.pickups) if (!p.taken && !p.locked) this.items.get(p.id)!.visible = true;
+        const inside = e.reward === 'cell' ? 'A power cell!' : `${PICKUP_INFO[e.reward].icon} ${PICKUP_INFO[e.reward].name}`;
+        this.toast('item', this.line(SOLVED_LINES), `Inside: ${inside}`, 4.5);
+        this.scares.tempt(0.45);
+        break;
+      }
+      case 'note':
+        audio.paper();
+        this.toast('item', `Code note: ${e.symbol} is ${e.digit}`, 'It opens the box with the code lock.', 4);
+        break;
+      case 'room':
+        if (e.first) this.scares.tempt(0.3);
         break;
       case 'time-warning':
         audio.warning();
@@ -552,6 +697,7 @@ export class Game {
         break;
       case 'end':
         audio.end(e.outcome === 'escaped');
+        if (e.outcome === 'caught') audio.stinger();
         this.mode = 'ending';
         this.endIn = e.outcome === 'caught' ? 1.8 : 1.1;
         break;
@@ -599,26 +745,28 @@ export class Game {
       cam.rotation.set(this.input.pitch + Math.sin(this.clock * 53) * kick, this.input.yaw + Math.cos(this.clock * 47) * kick, 0, 'YXZ');
       if (p.locker !== null) cam.position.set(LOCKERS[p.locker].x, 1.6, LOCKERS[p.locker].z + 0.06);
 
+      const grabbed = sim.outcome === 'caught' || sim.taken !== null;
       this.monster.root.position.set(mx, 0, mz);
       this.monster.root.rotation.y = sim.monster.yaw;
       this.monster.animate(this.mode === 'playing' ? dt * this.timeScale : dt, {
         speed: this.mode === 'playing' ? sim.monster.speed : 0,
-        chasing: sim.monster.state === 'CHASE' || sim.outcome === 'caught',
-        confused: sim.monster.confused > 0,
-        windup: sim.monster.windup > 0 || sim.outcome === 'caught',
-        awareness: sim.monster.awareness,
+        chasing: sim.monster.state === 'CHASE' || grabbed,
+        confused: sim.monster.confused > 0 || sim.monster.staring > 0,
+        windup: sim.monster.windup > 0 || grabbed,
+        awareness: sim.monster.staring > 0 ? 1 : sim.monster.awareness,
         stunned: sim.monster.stunned > 0.4,
         plungered: sim.monster.plungered,
       });
       this.plungerWorn = sim.monster.plungered;
-      if (sim.outcome === 'caught') {
+      if (grabbed) {
         // Last thing you see: its face, and the name badge.
         const dx = px - mx;
         const dz = pz - mz;
         const d = Math.max(0.01, Math.hypot(dx, dz));
-        this.monster.root.position.set(px - (dx / d) * 1.35, 0, pz - (dz / d) * 1.35);
+        const reach = 1.35 - Math.min(0.3, sim.taken === null ? 0 : (CAPTURE.face + CAPTURE.dark - sim.taken) * 0.6);
+        this.monster.root.position.set(px - (dx / d) * reach, 0, pz - (dz / d) * reach);
         this.monster.root.rotation.y = Math.atan2(-dx, -dz);
-        cam.lookAt(this.lookAt.set(px - (dx / d) * 1.35, 2.28, pz - (dz / d) * 1.35));
+        cam.lookAt(this.lookAt.set(px - (dx / d) * reach, 2.28, pz - (dz / d) * reach));
       }
     }
 
@@ -644,6 +792,21 @@ export class Game {
       const squash = (g.userData.squash = Math.max(0, ((g.userData.squash as number | undefined) ?? 0) - dt * 3));
       const s = 1.25;
       g.scale.set(s * (1 + squash * 0.3), s * (1 - squash * 0.45), s * (1 + squash * 0.3));
+    }
+
+    this.lockBoxes.forEach((b, n) => {
+      this.boxOpen[n] = ease(this.boxOpen[n], sim.lockBoxes[n].puzzle.solved ? 1 : 0, dt, 5);
+      b.set(this.boxOpen[n] < 0.01 ? 0 : this.boxOpen[n], (this.clock + n * 0.4) % 1.4 < 0.7);
+    });
+    this.world.cageDoors.forEach((door, n) => { door.rotation.y = ease(door.rotation.y, n === this.openCage ? -1.9 : 0, dt, 4); });
+    this.beepIn -= dt;
+    if (this.mode === 'playing' && this.beepIn <= 0 && !sim.busy) {
+      this.beepIn = 3.2;
+      const near = sim.lockBoxes.filter((b) => !b.puzzle.solved).map((b) => ({ b, d: Math.hypot(b.x - px, b.z - pz) })).sort((q, r) => q.d - r.d)[0];
+      if (near && near.d < 11) {
+        this.audio.boxBeep(near.b);
+        this.caption('A box beeps', near.b, 1.6);
+      }
     }
 
     this.vendingShake = Math.max(0, this.vendingShake - dt * 2.5);
@@ -672,12 +835,14 @@ export class Game {
   private presentLights(dt: number, mx: number, mz: number, attract: boolean): void {
     const { powered, lightsOn } = this.sim;
     const calm = this.settings.reducedMotion;
-    this.hemi.intensity = ease(this.hemi.intensity, attract ? 0.7 : lightsOn ? 2.7 : powered ? 1.75 : 1.4, dt, lightsOn ? 0.9 : 2);
+    this.hemi.intensity = ease(this.hemi.intensity, this.dimFor > 0 ? 0.05 : attract ? 0.6 : lightsOn ? HEMI.fixed : powered ? HEMI.powered : HEMI.dark, dt, this.dimFor > 0 ? 30 : 3);
+    // A trick of the lights must never cost a chase.
+    this.dimFor = this.sim.monster.state === 'CHASE' ? 0 : this.dimFor - dt;
     this.buzzIn -= dt;
     this.world.fixtures.forEach((f, i) => {
       // Tubes strike one bank after another once the fuse is in.
       const struck = lightsOn && this.clock - this.lightsAt > 0.5 + (i % 5) * 0.32;
-      let level = f.emergency ? (struck ? 0.35 : 1) : struck ? 1.7 : powered ? 0.8 : 0.5;
+      let level = f.emergency ? (struck ? 0.35 : 1) : struck ? 1.45 : powered ? 0.5 : 0.24;
       if (attract) level = f.light.position.x > 20 && f.light.position.x < 26 ? 0.8 : 0.16;
       const t = this.clock + f.seed;
       if (!calm) {
@@ -697,6 +862,7 @@ export class Game {
           this.audio.buzz(f.light.position);
         }
       }
+      if (this.dimFor > 0) level = 0;
       f.light.intensity = f.base * level;
       f.bulb.color.setHex(f.emergency ? 0xff4a22 : 0xd8f4f0).multiplyScalar(0.12 + Math.min(1, level) * 0.88);
     });
@@ -705,16 +871,18 @@ export class Game {
   private presentHands(dt: number, attract: boolean): void {
     const { player: p, inventory, monster } = this.sim;
     const cam = this.camera;
-    const visible = !attract && p.locker === null && this.sim.outcome !== 'caught';
+    const visible = !attract && p.locker === null && this.sim.outcome !== 'caught' && this.sim.taken === null && p.cage === null && !this.scares.inFace;
     const sway = Math.sin(this.bob) * 0.012 * this.bobAmount;
     this.flashlight.visible = visible;
     this.flashlight.position.set(0.2 + sway, -0.19 + Math.abs(sway) * 0.7, -0.36);
     const lens = this.flashlight.getObjectByName('lens');
     if (lens) lens.visible = p.flashlight;
 
-    let level = attract ? 0 : p.flashlight ? 58 : 0;
+    let level = attract ? 0 : p.flashlight && this.dimFor <= 0 ? 48 : 0;
     const d = Math.hypot(monster.pos.x - p.pos.x, monster.pos.z - p.pos.z);
     if (level && d < 6 && !this.settings.reducedMotion && Math.sin(this.clock * 31) * Math.sin(this.clock * 13) > 0.6) level *= 0.4;
+    // Point blank, full power would bleach its face to a blank.
+    if (this.sim.taken !== null || this.sim.outcome === 'caught') level *= 0.22;
     this.spot.intensity = level;
     this.spot.position.copy(cam.position);
     this.spot.position.y -= 0.12;
@@ -764,8 +932,8 @@ export class Game {
     const o = this.overlay;
     if (!o) return;
     const { sim } = this;
-    const target = sim.phase === 'BREAKER' ? BREAKER_POS : sim.phase === 'SIGNAL' ? CONSOLE_POS
-      : sim.phase === 'ESCAPE' ? { ...cellCenter(15, 21), y: 1.6 } : sim.phase === 'UNLOCKING' ? EXIT_POS : null;
+    // Rooms are signposted, so only the final run gets a marker.
+    const target = sim.phase === 'ESCAPE' ? { ...cellCenter(15, 21), y: 1.6 } : sim.phase === 'UNLOCKING' ? EXIT_POS : null;
     if (target && this.mode === 'playing') {
       const v = this.projected.set(target.x, target.y + 0.5, target.z).project(this.camera);
       const behind = v.z > 1;
@@ -778,7 +946,13 @@ export class Game {
     } else {
       o.marker.style.opacity = '0';
     }
-    if (sim.hasMap) this.minimap.draw(o.map, sim, this.input.yaw, this.clock);
+    if (sim.hasMap) this.minimap.draw(o.map, this.input.yaw);
+    if (sim.puzzle instanceof Lock) {
+      const { needle, zone, width } = sim.puzzle;
+      o.needle.style.left = `${needle * 100}%`;
+      o.zone.style.left = `${zone * 100}%`;
+      o.zone.style.width = `${width * 100}%`;
+    }
     // Direction is rounded to 45 degrees: a warning, not a radar.
     const d = Math.hypot(mx - sim.player.pos.x, mz - sim.player.pos.z);
     const strength = sim.monster.state === 'CHASE' ? 1 : Math.max(0, 1 - d / 13) * 0.75;
@@ -793,8 +967,8 @@ export class Game {
     const { sim } = this;
     switch (sim.phase) {
       case 'COLLECT': {
-        const rooms = sim.components.filter((c) => !c.taken).map((c) => ROOM_NAMES[roomAt(c)]);
-        return { title: 'Find 3 power cells', hint: `Traces: ${rooms.join(' · ')}` };
+        const open = sim.lockBoxes.filter((b) => b.puzzle.solved).length;
+        return { title: 'Find 3 power cells', hint: `Listen for beeping boxes. ${open} of 5 cracked` };
       }
       case 'BREAKER':
         return { title: 'Restore the breaker', hint: 'Electrical Room, off the North Corridor' };
@@ -823,7 +997,10 @@ export class Game {
     this.captions = this.captions.filter((c) => c.until > this.clock);
     this.store.set({
       ...this.objective(),
-      side: sim.lightsOn ? '' : sim.hasFuse ? 'Side job: fit the fuse in the Electrical Room' : 'Side job: find a fuse to fix the lights',
+      side: sim.lightsOn ? '' : sim.hasFuse ? 'Side job: fit the fuse in the Electrical Room' : 'Side job: one box holds a fuse for the lights',
+      puzzle: sim.puzzle?.view() ?? null,
+      codes: sim.phase === 'COLLECT' ? sim.notes.filter((n) => n.read).map((n) => `${n.symbol} ${n.digit}`).join('   ') : '',
+      dark: sim.taken !== null && sim.taken <= CAPTURE.dark ? { line: DARK_LINES[this.lineAt % DARK_LINES.length], lost: this.confiscated ? `Kevin took your ${PICKUP_INFO[this.confiscated].name}.` : '' } : null,
       hasMap: sim.hasMap,
       bigMap: this.bigMap,
       components: sim.stats.components,

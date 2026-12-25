@@ -1,3 +1,4 @@
+import type { PuzzleView } from '../../../shared/src/puzzles';
 import type { ItemId, Outcome, RoundStats } from '../../../shared/src/types';
 
 export interface Toast {
@@ -36,6 +37,11 @@ export interface HudState {
   bigMap: boolean;
   threat: Threat;
   awareness: number;
+  puzzle: PuzzleView | null;
+  /** Digits read from notes so far. */
+  codes: string;
+  /** Text on the black screen while being carried off. */
+  dark: { line: string; lost: string } | null;
   toasts: Toast[];
   captions: Caption[];
   /** False while the browser has not granted (or has released) the mouse. */
@@ -51,7 +57,7 @@ export interface RoundResult {
 export const initialHud: HudState = {
   title: '', hint: '', side: '', components: 0, seconds: 0, health: 3, stamina: 100, exhausted: false, slots: [null, null, null, null, null],
   activeSlot: 0, prompt: null, slurp: null, room: '', crouching: false, flashlight: true, hidden: false,
-  compromised: false, hasMap: false, bigMap: false, threat: 'calm', awareness: 0, toasts: [], captions: [], captured: false,
+  compromised: false, hasMap: false, bigMap: false, threat: 'calm', awareness: 0, puzzle: null, codes: '', dark: null, toasts: [], captions: [], captured: false,
 };
 
 export class HudStore {

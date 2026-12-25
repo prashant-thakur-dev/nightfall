@@ -1,5 +1,7 @@
 /** Contracts shared by the rules, the client and (Phase 3) the authoritative server. */
 
+import type { PuzzleKey, PuzzleKind, PuzzleResult } from './puzzles';
+
 export interface Vec2 {
   x: number;
   z: number;
@@ -18,7 +20,7 @@ export type RoomId =
   | 'entry' | 'corridorN' | 'corridorS' | 'hall' | 'storage'
   | 'lab' | 'power' | 'break' | 'signal' | 'airlock';
 
-export type NoiseSource = 'footstep' | 'decoy' | 'slurp' | 'machine' | 'throw' | 'weapon';
+export type NoiseSource = 'footstep' | 'decoy' | 'slurp' | 'machine' | 'throw' | 'weapon' | 'puzzle';
 
 export interface NoiseEvent {
   id: number;
@@ -48,6 +50,10 @@ export interface PlayerInput {
   flashlightPressed: boolean;
   /** Inventory slot to select, or null. */
   selectSlot: number | null;
+  /** Key for the open puzzle, if any. While one is open the player does not move. */
+  puzzleKey?: PuzzleKey | null;
+  /** Step away from the open puzzle. */
+  leavePressed?: boolean;
 }
 
 export type SlurpCancelReason = 'hit' | 'chase' | 'sprint' | 'manual';
@@ -78,6 +84,17 @@ export type SimEvent =
   | { type: 'monster-confused'; x: number; z: number }
   | { type: 'monster-lunge' }
   | { type: 'hit'; health: number }
+  /** Dragged away: the screen goes dark until `caged`. */
+  | { type: 'taken'; confiscated: ItemId | null }
+  | { type: 'caged'; cage: number }
+  | { type: 'freed'; cage: number }
+  | { type: 'puzzle-open'; box: number; kind: PuzzleKind }
+  | { type: 'puzzle-close'; reason: 'left' | 'chase' | 'solved' }
+  | { type: 'puzzle-press'; kind: PuzzleKind; result: PuzzleResult; key: PuzzleKey }
+  | { type: 'puzzle-pad'; pad: number }
+  | { type: 'box-open'; box: number; reward: 'cell' | PickupId }
+  | { type: 'note'; symbol: string; digit: number }
+  | { type: 'room'; room: RoomId; first: boolean }
   | { type: 'time-warning'; seconds: number }
   | { type: 'end'; outcome: Outcome };
 
@@ -90,5 +107,6 @@ export interface RoundStats {
   hides: number;
   weaponHits: number;
   lightsFixed: boolean;
+  puzzles: number;
   discoveries: string[];
 }

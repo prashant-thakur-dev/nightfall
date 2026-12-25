@@ -7,6 +7,7 @@ export interface Settings {
   captions: boolean;
   reducedMotion: boolean;
   lowQuality: boolean;
+  jumpScares: boolean;
 }
 
 export interface Records {
@@ -26,6 +27,7 @@ const defaults = (): Settings => ({
   captions: true,
   reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   lowQuality: false,
+  jumpScares: true,
 });
 
 function read(key: string): Record<string, unknown> {
@@ -61,6 +63,7 @@ export function loadSettings(): Settings {
     captions: bool(s.captions, d.captions),
     reducedMotion: bool(s.reducedMotion, d.reducedMotion),
     lowQuality: bool(s.lowQuality, d.lowQuality),
+    jumpScares: bool(s.jumpScares, d.jumpScares),
   };
 }
 export const saveSettings = (s: Settings): void => write(SETTINGS_KEY, s);

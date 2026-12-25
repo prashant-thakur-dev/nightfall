@@ -38,11 +38,11 @@ const place = (page, from, at) => sim(page, (g, a) => {
   g.input.pitch = Math.atan2((a.at.y ?? 1.6) - 1.62, d);
 }, { from, at });
 
-/** Move one pickup of a kind to a known place; clear anything already there. */
+/** Move one pickup of a kind to a known place; push anything already there down the corridor. */
 const bring = (page, item, to) => sim(page, (g, a) => {
   const p = g.sim.pickups.find((i) => i.item === a.item && !i.taken);
-  for (const o of g.sim.pickups) if (o !== p && !o.taken && Math.hypot(o.x - a.to.x, o.z - a.to.z) < 1.2) { o.taken = true; g.items.get(o.id).visible = false; }
-  Object.assign(p, a.to, { taken: false });
+  for (const o of g.sim.pickups) if (o !== p && !o.taken && Math.hypot(o.x - a.to.x, o.z - a.to.z) < 1.2) { o.x = 3; o.z = 13; g.items.get(o.id).position.set(3, o.y, 13); }
+  Object.assign(p, a.to, { taken: false, locked: false });
   const m = g.items.get(p.id);
   m.visible = true;
   m.position.set(a.to.x, a.to.y, a.to.z);
@@ -106,6 +106,121 @@ const scenarios = {
     }
   },
 
+  /** Every locked box, solved with real key presses. */
+  async puzzles(page) {
+    await enter(page);
+    await calm(page);
+    await sim(page, (g) => { g.settings.jumpScares = false; });
+    const boxes = await sim(page, (g) => g.sim.lockBoxes.map((b) => ({ id: b.id, kind: b.puzzle.kind })));
+    const names = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', ok: 'KeyE' };
+    for (const { id, kind } of boxes) {
+      const view = await sim(page, (g, n) => {
+        const b = g.sim.lockBoxes[n];
+        const yaw = g.lockBoxes[n].root.rotation.y;
+        return { from: { x: b.x + Math.sin(yaw) * 1.45, z: b.z + Math.cos(yaw) * 1.45 }, at: { x: b.x, y: b.y + 0.25, z: b.z } };
+      }, id);
+      await place(page, view.from, view.at);
+      await page.getByText('Crack the locked box').waitFor({ timeout: 3000 });
+      await shot(page, `box-${kind}-1`);
+      await page.keyboard.press('KeyE');
+      await page.locator('.puzzle').waitFor({ timeout: 3000 });
+      await page.waitForTimeout(kind === 'memory' ? 1350 : 200);
+      await shot(page, `box-${kind}-2`);
+      for (let i = 0; i < 400; i++) {
+        const key = await sim(page, (g) => (g.sim.puzzle ? g.sim.puzzle.hint() : 'done'));
+        if (key === 'done') break;
+        if (key) await page.keyboard.press(names[key] ?? `Digit${key}`);
+        await page.waitForTimeout(key ? 50 : 100);
+      }
+      assert(await sim(page, (g, n) => g.sim.lockBoxes[n].puzzle.solved, id), `${kind} can be solved with the keyboard`);
+      await page.waitForTimeout(700);
+      await shot(page, `box-${kind}-3`);
+      await page.keyboard.press('KeyE');
+      await page.waitForTimeout(150);
+    }
+    const got = await sim(page, (g) => ({ cells: g.sim.stats.components, fuse: g.sim.hasFuse, phase: g.sim.phase }));
+    assert(got.cells === 3 && got.fuse && got.phase === 'BREAKER', `rewards collected: ${JSON.stringify(got)}`);
+    const note = await sim(page, (g) => g.sim.notes[0]);
+    await place(page, { x: note.x + note.nx * 1.3, z: note.z + note.nz * 1.3 }, note);
+    await page.waitForTimeout(300);
+    await shot(page, 'note');
+    await page.keyboard.press('KeyE');
+    for (let i = 0; i < 4; i++) {
+      const p = await sim(page, (g, n) => g.sim.posters[n], i);
+      await place(page, { x: p.x + p.nx * 1.5, z: p.z + p.nz * 1.5 }, p);
+      await page.waitForTimeout(250);
+      await shot(page, `meme-${i + 1}`);
+    }
+  },
+
+  /** Caught: face, darkness, cage, lock, out. */
+  async cage(page) {
+    await enter(page);
+    await sim(page, (g) => {
+      g.settings.jumpScares = false;
+      g.sim.inventory.add('bat');
+      g.sim.player.pos.x = 17; g.sim.player.pos.z = 27;
+      g.input.yaw = -Math.PI / 2;
+      g.sim.monster.pos = { x: 21, z: 27 }; g.sim.monster.yaw = Math.PI / 2; g.sim.monster.state = 'CHASE';
+    });
+    await page.waitForFunction(() => window.__nightfall.game.sim.taken !== null, null, { timeout: 8000 });
+    const t0 = Date.now();
+    await page.waitForTimeout(450);
+    await shot(page, 'taken-1-face');
+    await page.waitForTimeout(1900);
+    await shot(page, 'taken-2-dark');
+    await page.waitForFunction(() => window.__nightfall.game.sim.player.cage !== null, null, { timeout: 8000 });
+    console.log('   caught to cage', ((Date.now() - t0) / 1000).toFixed(1), 's');
+    await page.waitForTimeout(1000);
+    await shot(page, 'taken-3-cage');
+    await page.waitForTimeout(2600);
+    await shot(page, 'taken-4-alone');
+    for (let i = 0; i < 600; i++) {
+      const key = await sim(page, (g) => (g.sim.puzzle ? g.sim.puzzle.hint() : 'done'));
+      if (key === 'done') break;
+      if (key) await page.keyboard.press('KeyE');
+      await page.waitForTimeout(15);
+    }
+    const out = await sim(page, (g) => ({ cage: g.sim.player.cage, health: g.sim.player.health, held: g.sim.inventory.held }));
+    assert(out.cage === null && out.health === 2 && out.held === null, `out of the cage, one life and the bat lost: ${JSON.stringify(out)}`);
+    await page.waitForTimeout(700);
+    await shot(page, 'taken-5-out');
+
+  },
+
+  /** Each scare, and what sets off the big one. */
+  async scares(page) {
+    await enter(page);
+    await calm(page);
+    await sim(page, (g) => { g.settings.jumpScares = true; g.scares.smallIn = g.scares.jumpIn = 999; });
+    for (const [kind, wait] of [['watcher', 350], ['runner', 330], ['lights', 500], ['behind', 300], ['whisper', 300], ['locker', 300]]) {
+      await place(page, { x: 8, z: 27 }, { x: 40, z: 27 });
+      if (kind === 'locker') await place(page, { x: 24, z: 20 }, { x: 18, z: 17 });
+      assert(await sim(page, (g, k) => g.scares.trigger(k, g.scareView()), kind), `${kind} plays`);
+      await page.waitForTimeout(wait);
+      await shot(page, `scare-${kind}`);
+      await sim(page, (g) => g.scares.vanish());
+      await page.waitForTimeout(200);
+    }
+    // The big one fires on its own when the player turns slowly to look sideways.
+    await place(page, { x: 24, z: 20 }, { x: 24, z: 10 });
+    await page.waitForTimeout(300);
+    await sim(page, (g) => { g.scares.log.length = 0; g.scares.look = g.input.yaw; g.scares.smallIn = 999; g.scares.jumpIn = 0; });
+    await page.waitForTimeout(700);
+    assert(!(await sim(page, (g) => g.scares.log.includes('jump'))), 'no jump scare while looking straight ahead');
+    let fired = false;
+    for (let i = 0; i < 60 && !fired; i++) {
+      await sim(page, (g) => { g.input.yaw += 0.03; });
+      await page.waitForTimeout(40);
+      fired = await sim(page, (g) => g.scares.log.includes('jump'));
+    }
+    assert(fired, 'turning to look sideways sets off the jump scare');
+    await page.waitForTimeout(150);
+    await shot(page, 'scare-jump');
+    await page.waitForTimeout(1800);
+    assert(!(await sim(page, (g) => g.scares.host.phantom.root.visible)) && (await sim(page, (g) => g.sim.player.health)) === 3, 'the scare leaves no trace and does no damage');
+  },
+
   /** Render every cue offline and measure it: nothing silent, clipped or wildly unbalanced. */
   async sound(page) {
     await page.goto(DEV);
@@ -118,7 +233,9 @@ const scenarios = {
         screech: (a) => a.growl(at, true), confused: (a) => a.confused(at), lunge: (a) => a.lunge(at), hit: (a) => a.hit(), squeak: (a) => a.squeak(at),
         slurp: (a) => a.slurp(), pickup: (a) => a.pickup('item'), denied: (a) => a.denied(), click: (a) => a.click(), vending: (a) => a.clank(at), locker: (a) => a.locker(),
         breaker: (a) => a.breaker(), lightsOn: (a) => a.lightsOn(), signal: (a) => a.signal(), exitOpen: (a) => a.exitOpen(), warning: (a) => a.warning(),
-        bat: (a) => a.batHit(at), plunger: (a) => a.plungerHit(at), staple: (a) => a.staple(), win: (a) => a.end(true), lose: (a) => a.end(false), ambience: null,
+        bat: (a) => a.batHit(at), plunger: (a) => a.plungerHit(at), staple: (a) => a.staple(), win: (a) => a.end(true), lose: (a) => a.end(false), stinger: (a) => a.stinger(), whisper: (a) => a.whisper(at), runUp: (a) => a.runUp({ x: 0, z: 0 }, 0),
+        scurry: (a) => a.scurry(at, { x: 4, z: -3 }), powerDip: (a) => a.powerDip(), dragged: (a) => a.dragged(), rattle: (a) => a.rattle(), cageOpen: (a) => a.cageOpen(),
+        pad: (a) => a.pad(1), tick: (a) => a.tick(), clunk: (a) => a.clunk(), wrong: (a) => a.wrong(), step: (a) => a.step(), boxOpen: (a) => a.boxOpen(at), boxBeep: (a) => a.boxBeep(at), boom: (a) => a.boom(), ambience: null,
       };
       const out = [];
       for (const [name, play] of Object.entries(cues)) {
@@ -286,7 +403,7 @@ const scenarios = {
     const seen = [];
     let baseline = null;
     for (let i = 0; i < 3; i++) {
-      await page.evaluate(() => window.__nightfall.autopilot(true, 12));
+      await page.evaluate(() => window.__nightfall.autopilot(true, 24));
       if (i === 1) {
         await page.waitForTimeout(1500);
         await shot(page, 'round-midgame');
@@ -300,11 +417,21 @@ const scenarios = {
       await page.evaluate(() => window.__nightfall.autopilot(false));
       const fresh = await sim(page, (g) => ({ c: g.sim.stats.components, h: g.sim.player.health, d: g.sim.ducks.length, p: g.sim.powered || g.sim.lightsOn || g.sim.hasMap || g.sim.hasFuse, slots: g.sim.inventory.slots }));
       assert(fresh.h === 3 && !fresh.p && fresh.c === 0 && fresh.d === 0, `restart is clean: ${JSON.stringify(fresh)}`);
-      await page.waitForTimeout(300);
-      const mem = await sim(page, (g) => g.memory);
-      baseline ??= mem;
-      assert(mem.geometries <= baseline.geometries * 1.15 && mem.textures <= baseline.textures + 4, `leak: ${JSON.stringify({ baseline, mem })}`);
     }
+    // Layouts differ in size, so leaks are judged on one seed: draw it whole, reload a dozen others, draw it again.
+    const weigh = () => sim(page, (g) => {
+      g.load(99);
+      g.scene.traverse((o) => { o.frustumCulled = false; o.visible = true; });
+      g.renderer.render(g.scene, g.camera);
+      return g.memory;
+    });
+    baseline = await weigh();
+    for (let s = 0; s < 12; s++) {
+      await sim(page, (g, seed) => { g.load(seed); g.renderer.render(g.scene, g.camera); }, s);
+      await page.waitForTimeout(60);
+    }
+    const mem = await weigh();
+    assert(mem.geometries <= baseline.geometries && mem.textures <= baseline.textures, `leak: ${JSON.stringify({ baseline, mem })}`);
     console.log('   outcomes:', seen.join(', '), 'memory', JSON.stringify(baseline));
     assert(seen.includes('You escaped'), 'the bot should escape at least once in 3 rounds');
   },
@@ -383,6 +510,8 @@ const run = async (name) => {
 // One browser at a time, below normal priority, so the machine stays usable.
 const results = [];
 const queue = [...names];
-for (const n of queue) results.push(await run(n));
-console.log(results.join('\n'));
+for (const n of queue) {
+  results.push(await run(n));
+  console.log(results.at(-1));
+}
 process.exit(results.every((r) => r.startsWith('PASS')) ? 0 : 1);

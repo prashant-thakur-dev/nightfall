@@ -1,11 +1,16 @@
 import type { Inventory } from '../../../shared/src/items';
+import type { PuzzleKey } from '../../../shared/src/puzzles';
 import type { PlayerInput } from '../../../shared/src/types';
 
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight',
   'KeyC', 'KeyE', 'KeyF', 'KeyQ', 'KeyM',
-  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5',
+  'Digit0', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Space',
 ]);
+const PUZZLE_KEYS: Record<string, PuzzleKey> = {
+  KeyW: 'up', KeyA: 'left', KeyS: 'down', KeyD: 'right', ArrowUp: 'up', ArrowLeft: 'left', ArrowDown: 'down', ArrowRight: 'right',
+  KeyE: 'ok', Space: 'ok',
+};
 
 /** Keyboard, mouse and pointer lock, reduced to PlayerInput. */
 export class InputManager {
@@ -21,9 +26,12 @@ export class InputManager {
   private crouch = false;
   private interact = false;
   private use = false;
+  private leave = false;
   private flashlight = false;
   private slot: number | null = null;
   private wheel = 0;
+  /** Presses not yet handled, oldest first, so fast typing is never lost. */
+  private puzzleKeys: PuzzleKey[] = [];
 
   constructor(private readonly element: HTMLElement) {
     const opts = { signal: this.abort.signal };
@@ -70,9 +78,10 @@ export class InputManager {
 
   private releaseAll(): void {
     this.keys.clear();
-    this.interact = this.use = this.flashlight = false;
+    this.interact = this.use = this.flashlight = this.leave = false;
     this.slot = null;
     this.wheel = 0;
+    this.puzzleKeys = [];
   }
 
   private keyDown = (e: KeyboardEvent): void => {
@@ -80,12 +89,14 @@ export class InputManager {
     e.preventDefault();
     if (e.repeat) return;
     this.keys.add(e.code);
+    const puzzleKey = PUZZLE_KEYS[e.code] ?? (e.code.startsWith('Digit') ? (e.code[5] as PuzzleKey) : null);
+    if (puzzleKey) this.puzzleKeys.push(puzzleKey);
     if (e.code === 'KeyE') this.interact = true;
     else if (e.code === 'KeyF') this.flashlight = true;
-    else if (e.code === 'KeyQ') this.use = true;
+    else if (e.code === 'KeyQ') this.use = this.leave = true;
     else if (e.code === 'KeyC') this.crouch = !this.crouch;
     else if (e.code === 'KeyM') this.onMapKey();
-    else if (e.code.startsWith('Digit')) this.slot = Number(e.code[5]) - 1;
+    else if (/^Digit[1-5]$/.test(e.code)) this.slot = Number(e.code[5]) - 1;
   };
 
   private mouseMove = (e: MouseEvent): void => {
@@ -98,11 +109,13 @@ export class InputManager {
   };
 
   private mouseDown = (e: MouseEvent): void => {
-    if (this.locked && e.button === 0) this.use = true;
+    if (!this.locked || e.button !== 0) return;
+    this.use = true;
+    this.puzzleKeys.push('ok');
   };
 
   /** Snapshot for one simulation step. Edges are consumed. */
-  sample(inventory: Inventory): PlayerInput {
+  sample(inventory: Inventory, puzzling: boolean): PlayerInput {
     if (this.wheel) {
       // Step to the next slot that holds something.
       const n = inventory.slots.length;
@@ -125,7 +138,10 @@ export class InputManager {
       moveX, moveY, sprint, crouch: this.crouch, yaw: this.yaw, pitch: this.pitch,
       interactPressed: this.interact, interactHeld: k.has('KeyE'), usePressed: this.use,
       flashlightPressed: this.flashlight, selectSlot: this.slot,
+      puzzleKey: puzzling ? (this.puzzleKeys.shift() ?? null) : null, leavePressed: this.leave,
     };
+    if (!puzzling) this.puzzleKeys = [];
+    this.leave = false;
     this.interact = this.use = this.flashlight = false;
     this.slot = null;
     return out;

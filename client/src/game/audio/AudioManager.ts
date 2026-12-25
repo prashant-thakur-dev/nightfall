@@ -639,6 +639,122 @@ export class AudioManager {
     this.voice({ pitch: [330, 150], rough: 24, formants: [[900, 500], [1900, 1100]], dur: 0.5, gain: 1.1, attack: 0.02, delay: 0.04, at, wet: 0.5 });
   }
 
+  // --------------------------------------------------------------- scares
+
+  /** The big one: silence to everything at once. */
+  stinger(): void {
+    for (const [i, f] of [1180, 1251, 1667, 1766, 2490].entries()) {
+      this.tone({ type: 'sawtooth', from: f * 0.7, to: f * vary(0.06), dur: 1.1, gain: 0.34, attack: 0.012, soft: 5200, vibrato: { rate: 13 + i * 3, depth: 70 }, wet: 0.5 });
+    }
+    this.voice({ pitch: [720, 410], rough: 46, formants: [[1250, 900], [2900, 2100]], dur: 0.95, gain: 1.9, attack: 0.008, wet: 0.5 });
+    this.voice({ pitch: [260, 120], rough: 31, formants: [[800, 420], [1700, 900]], dur: 0.9, gain: 1.5, attack: 0.01, wet: 0.4 });
+    this.burst({ filter: 'bandpass', from: 3400, to: 1200, q: 0.6, dur: 0.6, gain: 1.1, attack: 0.004, wet: 0.5 });
+    this.tone({ from: 120, to: 32, dur: 1.2, gain: 1.2, wet: 0.3 });
+    // What it leaves behind
+    this.tone({ from: 2900, dur: 2.4, gain: 0.035, attack: 0.5, delay: 0.7, wet: 0 });
+    for (let i = 0; i < 5; i++) {
+      this.tone({ from: 80, to: 46, dur: 0.16, gain: 0.6 - i * 0.09, delay: 1 + i * 0.52, wet: 0 });
+      this.tone({ from: 66, to: 40, dur: 0.18, gain: 0.45 - i * 0.07, delay: 1.18 + i * 0.52, wet: 0 });
+    }
+  }
+  /** Breath shaped into almost-words. */
+  whisper(at: Spatial): void {
+    let delay = 0;
+    for (let i = 0; i < 7; i++) {
+      const dur = 0.13 + Math.random() * 0.2;
+      this.burst({ filter: 'bandpass', from: 1500 * vary(0.35), to: 2700 * vary(0.35), q: 3.2, dur, gain: 1.5, attack: dur * 0.4, delay, at, wet: 0.45 });
+      this.burst({ filter: 'highpass', from: 5200, dur: dur * 0.5, gain: 0.3, attack: 0.02, delay: delay + dur * 0.6, at, wet: 0.4 });
+      delay += dur * 0.85 + (i === 3 ? 0.25 : 0.03);
+    }
+  }
+  /** Bare feet, getting closer, stopping just behind you. */
+  runUp(pos: Spatial, yaw: number): void {
+    let delay = 0;
+    for (let i = 0; i < 12; i++) {
+      const d = 9 - i * 0.72;
+      const at = { x: pos.x + Math.sin(yaw) * d, z: pos.z + Math.cos(yaw) * d };
+      this.burst({ filter: 'lowpass', from: 1300, to: 260, dur: 0.07, gain: 1.4, delay, at, wet: 0.4 });
+      this.tone({ from: 140, to: 66, dur: 0.08, gain: 1, delay, at, wet: 0.3 });
+      delay += 0.2 - i * 0.007;
+    }
+    const near = { x: pos.x + Math.sin(yaw) * 0.8, z: pos.z + Math.cos(yaw) * 0.8 };
+    this.burst({ filter: 'bandpass', from: 700, to: 1500, q: 1.5, dur: 0.8, gain: 1, attack: 0.45, delay: delay + 0.35, at: near, wet: 0.1 });
+  }
+  scurry(a: Spatial, b: Spatial): void {
+    for (let i = 0; i < 7; i++) {
+      const at = { x: a.x + ((b.x - a.x) * i) / 6, z: a.z + ((b.z - a.z) * i) / 6 };
+      this.burst({ filter: 'lowpass', from: 1500, to: 300, dur: 0.06, gain: 1.6, delay: i * 0.1, at, wet: 0.5 });
+      this.tone({ from: 150, to: 70, dur: 0.07, gain: 1, delay: i * 0.1, at, wet: 0.4 });
+    }
+    this.burst({ filter: 'bandpass', from: 900, to: 2600, q: 1.4, dur: 0.7, gain: 1.2, attack: 0.3, at: b, wet: 0.6 });
+  }
+  powerDip(): void {
+    this.tone({ type: 'sawtooth', from: 180, to: 34, dur: 0.9, gain: 0.5, soft: 900, wet: 0.5 });
+    this.tone({ from: 100, to: 40, dur: 0.3, gain: 0.8, wet: 0.5 });
+    this.tone({ type: 'sawtooth', from: 40, to: 130, dur: 0.5, gain: 0.3, attack: 0.3, soft: 1200, delay: 1.5, wet: 0.5 });
+  }
+
+  // ------------------------------------------------------ caught and caged
+
+  /** Boots dragged over concrete, chains, a slow door. */
+  dragged(): void {
+    this.tone({ from: 110, to: 28, dur: 0.9, gain: 1, wet: 0.4 });
+    for (let i = 0; i < 4; i++) {
+      const delay = 0.45 + i * 0.6;
+      this.burst({ filter: 'bandpass', from: 420, to: 260, q: 0.8, dur: 0.5, gain: 0.85, attack: 0.18, delay, wet: 0.45 });
+      this.tone({ from: 95, to: 40, dur: 0.25, gain: 0.8, delay: delay + 0.32, wet: 0.5 });
+    }
+    this.voice({ pitch: [62, 78], rough: 13, formants: [[300, 420], [800, 1000]], dur: 1.3, gain: 0.7, attack: 0.4, delay: 0.9, wet: 0.5 });
+    this.tone({ type: 'sawtooth', from: 260, to: 430, dur: 0.6, gain: 0.13, attack: 0.2, soft: 1700, vibrato: { rate: 19, depth: 50 }, delay: 2.6, wet: 0.6 });
+    this.clang(undefined, 1.1, 3.15, 0.7);
+  }
+  rattle(): void {
+    for (let i = 0; i < 6; i++) this.clang(undefined, 0.42, i * 0.065 * vary(0.3), 1.6);
+    this.tone({ from: 130, to: 60, dur: 0.18, gain: 0.7, wet: 0.4 });
+  }
+  cageOpen(): void {
+    this.clang(undefined, 0.8, 0, 1.4);
+    this.tone({ type: 'sawtooth', from: 300, to: 520, dur: 0.7, gain: 0.12, attack: 0.15, soft: 1800, vibrato: { rate: 17, depth: 60 }, delay: 0.15, wet: 0.6 });
+  }
+
+  // --------------------------------------------------------------- puzzles
+
+  pad(n: number): void {
+    const f = [659, 523, 392, 784][n];
+    this.tone({ type: 'triangle', from: f, dur: 0.36, gain: 0.42, wet: 0.4 });
+    this.tone({ type: 'square', from: f / 2, dur: 0.22, gain: 0.06, soft: 1500, wet: 0.3 });
+  }
+  tick(): void {
+    this.burst({ filter: 'bandpass', from: 2600, q: 2, dur: 0.03, gain: 1.3, wet: 0.1 });
+  }
+  clunk(): void {
+    this.tone({ from: 260, to: 140, dur: 0.07, gain: 0.5, wet: 0.15 });
+    this.burst({ filter: 'bandpass', from: 1900, q: 2, dur: 0.04, gain: 0.6, wet: 0.15 });
+  }
+  wrong(): void {
+    this.tone({ type: 'sawtooth', from: 155, to: 140, dur: 0.5, gain: 0.5, soft: 1300, wet: 0.5 });
+    this.tone({ type: 'sawtooth', from: 164, to: 149, dur: 0.5, gain: 0.5, soft: 1300, wet: 0.5 });
+  }
+  step(): void {
+    [587, 880].forEach((f, i) => this.tone({ type: 'triangle', from: f, dur: 0.25, gain: 0.3, delay: i * 0.09, wet: 0.4 }));
+  }
+  boxOpen(at: Spatial): void {
+    this.clang(at, 0.7, 0, 1.2);
+    this.burst({ filter: 'highpass', from: 1500, to: 4800, dur: 0.7, gain: 0.4, attack: 0.05, delay: 0.1, at, wet: 0.4 });
+    [392, 523, 659, 784, 1047].forEach((f, i) => this.tone({ type: 'triangle', from: f, dur: 0.5, gain: 0.26, delay: 0.25 + i * 0.08, wet: 0.5 }));
+  }
+  /** An unsolved box, asking for attention. */
+  boxBeep(at: Spatial): void {
+    this.tone({ type: 'triangle', from: 1320, dur: 0.09, gain: 0.5, at, wet: 0.4 });
+    this.tone({ type: 'triangle', from: 1320, dur: 0.09, gain: 0.5, delay: 0.16, at, wet: 0.4 });
+  }
+  /** The internet's favourite punchline: one absurdly deep thud. */
+  boom(): void {
+    this.tone({ from: 95, to: 36, dur: 1.3, gain: 1.3, wet: 0.7 });
+    this.tone({ type: 'triangle', from: 190, to: 70, dur: 0.35, gain: 0.7, wet: 0.7 });
+    this.burst({ filter: 'lowpass', from: 700, to: 90, dur: 0.4, gain: 0.8, wet: 0.7 });
+  }
+
   end(escaped: boolean): void {
     const notes = escaped ? [392, 494, 587, 784, 988] : [220, 207.7, 164.8, 82.4];
     notes.forEach((f, i) => {

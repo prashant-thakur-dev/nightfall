@@ -10,21 +10,21 @@ export const WALL_HEIGHT = 3;
  *   E exit door   X extraction zone   L locker   S shelf   c crate
  *   t table  w counter  k lab cabinet  G generator  s server rack
  *   P pillar  V vending machine  f fridge  B breaker  C signal console
- *   U fuse box
+ *   U fuse box  K cage
  */
 export const MAP_ROWS = [
   '#########################',
-  '#S.S.SL#t..kk..t#G..G..L#',
+  '#S.S.SL#t..kk.Kt#G..G..L#',
   '#......#........%.......#',
   '#S.cc..%..tttt..#B..G..G#',
-  '#......#........#......U#',
+  '#K.....#........#......U#',
   '##.##.###.####.###.###.##',
   '#.......................#',
   '###.#######..#######.####',
-  '#V..f.L#L......L#s....sL#',
+  '#V..f.L#L.....KL#sK...sL#',
   '#..tt.....P..P..........#',
   '#......#........#..ss..C#',
-  '#w.....#..P..P..#s......#',
+  '#w....K#..P..P..#s......#',
   '#####.#####..#####.######',
   '#.......................#',
   '###########..########E###',
@@ -68,6 +68,8 @@ export const PROPS: Record<string, PropShape> = {
   B: { w: 0.35, d: 1.3, h: 2, ox: -0.82 },
   U: { w: 0.3, d: 0.9, h: 2, ox: 0.84 },
   C: { w: 0.9, d: 1.8, h: 1.2, ox: 0.5 },
+  // Low for sight lines: you can see through the bars.
+  K: { w: 1.7, d: 1.7, h: 1 },
 };
 
 export interface Prop {
@@ -234,6 +236,40 @@ export const GAGS: readonly Gag[] = [
   { id: 'form', name: 'incident form', ...spot(10, 19, 0.98, 0.9, 1.15),
     text: 'Form 27-B, page 1 of 340. "Were you eaten? (Y/N) If yes, please have your supervisor co-sign."' },
 ];
+
+/** Where it puts people. `out` is where the door lets you out. */
+export interface Cage extends Vec2 {
+  id: number;
+  out: Vec2;
+}
+const cage = (id: number, r: number, c: number, dr: number, dc: number): Cage => ({
+  id, ...cellCenter(r, c), out: cellCenter(r + dr, c + dc),
+});
+export const CAGES: readonly Cage[] = [
+  cage(0, 4, 1, 0, 1), cage(1, 1, 14, 1, 0), cage(2, 8, 14, 1, 0), cage(3, 8, 18, 1, 0), cage(4, 11, 6, 0, -1),
+];
+
+/** A bare stretch of wall at eye height, facing `nx, nz`. Code notes and posters go here. */
+export interface WallSlot extends Spot {
+  nx: number;
+  nz: number;
+}
+function wallSlots(): WallSlot[] {
+  const out: WallSlot[] = [];
+  for (let r = 1; r < 14; r++) {
+    for (let c = 1; c < COLS - 1; c++) {
+      if (tileAt(r, c) !== '.') continue;
+      for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        if (tileAt(r + dr, c + dc) !== '#') continue;
+        const p = cellCenter(r, c);
+        const s = { x: p.x + dc * 0.97, z: p.z + dr * 0.97, y: 1.6, nx: -dc, nz: -dr };
+        if (GAGS.every((g) => Math.hypot(g.x - s.x, g.z - s.z) > 1.5)) out.push(s);
+      }
+    }
+  }
+  return out;
+}
+export const WALL_SLOTS: readonly WallSlot[] = wallSlots();
 
 export interface DoorSign {
   r: number;

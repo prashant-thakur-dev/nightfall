@@ -54,12 +54,13 @@ export function Briefing({ onStart, onBack }: { onStart: () => void; onBack: () 
     <main className="screen briefing">
       <h1>Your job</h1>
       <ol>
-        <li><b>Find 3 power cells.</b> They glow blue. The top-left corner lists which rooms.</li>
+        <li><b>Find 3 power cells.</b> They are locked in five beeping boxes. Each box is a different puzzle, and two hold something else.</li>
         <li><b>Restore the breaker,</b> then <b>send the signal.</b> Both are loud.</li>
-        <li><b>Too dark?</b> Find the spare fuse and fit it in the Electrical Room. A map is lying around too. Everything moves each round.</li>
-        <li><b>Leave through the airlock</b> before the 6-minute lockdown.</li>
+        <li><b>Look around.</b> Yellow notes on the walls hold a code. A map fills in as you explore. Everything moves each round.</li>
+        <li><b>Leave through the airlock.</b> You have 12 minutes. The clock appears for the last five.</li>
       </ol>
-      <p>Something down here hunts by sight and sound. You cannot kill it, but a plunger to the face buys time. Break its line of sight, sneak, hide in a locker, or throw it something interesting.</p>
+      <p>Kevin hunts by sight and sound. If he catches you, he drags you to a cage and keeps what you were holding. The third time, he keeps you. Break his line of sight, sneak, hide in a locker, or plunge him.</p>
+      <p className="warning">Contains jump scares and sudden loud sounds. You can turn them off in Settings.</p>
       <Keys />
       <div className="row">
         <button className="primary" autoFocus onClick={onStart}>Enter the facility</button>
@@ -89,7 +90,7 @@ export function SettingsPanel({ value, onChange, onClose }: { value: Settings; o
       <output>{Math.round(value[key] * 100)}%</output>
     </label>
   );
-  const toggle = (key: 'captions' | 'reducedMotion' | 'lowQuality', label: string, hint: string) => (
+  const toggle = (key: 'captions' | 'reducedMotion' | 'lowQuality' | 'jumpScares', label: string, hint: string) => (
     <label className="toggle">
       <input type="checkbox" checked={value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.checked })} />
       <span>{label}<small>{hint}</small></span>
@@ -102,6 +103,7 @@ export function SettingsPanel({ value, onChange, onClose }: { value: Settings; o
       {slider('music', 'Music and ambience', 0, 1)}
       {slider('effects', 'Effects', 0, 1)}
       {slider('brightness', 'Brightness', 0.6, 2)}
+      {toggle('jumpScares', 'Jump scares', 'Sudden faces, figures and loud stings. Kevin stays either way')}
       {toggle('captions', 'Sound captions', 'Describes important sounds and where they came from')}
       {toggle('reducedMotion', 'Reduced motion and flashing', 'No camera shake, head bob or flickering lights')}
       {toggle('lowQuality', 'Performance mode', 'Lower resolution, no shadows')}
@@ -132,11 +134,12 @@ function review({ outcome, stats }: RoundResult): string {
     if (stats.noodlesSlurped > 0) return 'Cause of death: lunch.';
     return 'Your badge has been deactivated. So have you.';
   }
+  if (stats.puzzles === 5) return 'Five puzzles, one haunted basement. Big brain. Promotion denied.';
   if (stats.weaponHits >= 3) return 'Kevin has filed a formal complaint about you. HR is on his side.';
   if (stats.hits === 0 && stats.chases === 0) return 'It never knew you were there. Unsettlingly professional.';
   if (stats.ducksThrown >= 2) return 'You solved every problem with a duck. We are promoting the duck.';
   if (stats.noodlesSlurped > 0) return 'Escaped, and well fed. Expense claim denied.';
-  if (stats.hits === 2) return 'You left with most of yourself. Meets expectations.';
+  if (stats.hits === 2) return 'Caged twice, left anyway. Task failed successfully.';
   return 'Signal sent. Please fill in Form 27-B, all 340 pages.';
 }
 
@@ -146,8 +149,8 @@ export function ResultScreen({ result, records, onAgain, onQuit }: {
   const { outcome, stats } = result;
   const heading = { escaped: 'You escaped', caught: 'It caught you', timeout: 'Lockdown' }[outcome];
   const rows: [string, string | number][] = [
-    ['Time', time(result.time)], ['Power cells', `${stats.components} of 3`], ['Times hunted', stats.chases],
-    ['Hits taken', stats.hits], ['Ducks deployed', stats.ducksThrown], ['Noodles slurped', stats.noodlesSlurped],
+    ['Time', time(result.time)], ['Power cells', `${stats.components} of 3`], ['Puzzles solved', `${stats.puzzles} of 5`], ['Times hunted', stats.chases],
+    ['Times caught', stats.hits], ['Ducks deployed', stats.ducksThrown], ['Noodles slurped', stats.noodlesSlurped],
     ['Hits landed on it', stats.weaponHits], ['Lights fixed', stats.lightsFixed ? 'Yes' : 'No'],
   ];
   return (

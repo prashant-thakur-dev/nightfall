@@ -49,6 +49,7 @@ button.primary:hover { background: #9af3fc; }
 button:disabled { color: var(--dim); cursor: not-allowed; }
 button:disabled span { font-size: 15px; margin-left: 8px; }
 .record { color: var(--dim); }
+.warning { color: var(--odd); }
 .briefing ol { padding-left: 22px; display: grid; gap: 8px; }
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; }
 .keys div, .stats div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding: 5px 0; }
@@ -137,3 +138,47 @@ button:disabled span { font-size: 15px; margin-left: 8px; }
 .slats { position: absolute; inset: 0; background: repeating-linear-gradient(180deg, #050808 0 46px, rgba(5, 8, 8, 0.12) 50px 92px, #050808 96px); }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 @media (max-width: 760px) { .keys, .stats { grid-template-columns: 1fr; } .screen { padding: 24px; } .slider { grid-template-columns: 1fr 1fr 52px; } }
+
+/* ---------- puzzles, cage and blackout */
+.objective .codes { color: #f0dc5c; font-weight: 600; letter-spacing: 0.04em; }
+.puzzle, .cage-lock { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); text-align: center; background: rgba(6, 11, 13, 0.9); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 6px; padding: 18px 26px; min-width: 360px; animation: arrive-mid 0.15s ease-out; }
+@keyframes arrive-mid { from { opacity: 0; transform: translate(-50%, 12px); } }
+.puzzle h2, .cage-lock h2 { font-size: 26px; line-height: 1.1; }
+.puzzle p, .cage-lock p { font-size: 16px; margin: 5px auto 0; max-width: 38ch; }
+.puzzle .keysline { color: var(--odd); margin-top: 12px; }
+.puzzle .codes { color: #f0dc5c; font-size: 18px; font-weight: 600; margin-top: 10px; }
+.puzzle .grid { display: grid; gap: 7px; justify-content: center; margin-top: 14px; }
+.puzzle .tile { width: 62px; height: 62px; display: grid; place-items: center; font-size: 32px; background: #182327; border: 2px solid #35464b; border-radius: 5px; }
+.puzzle .tile.cursor { outline: 4px solid var(--odd); outline-offset: 1px; }
+.puzzle.circuit .tile { border-radius: 50%; }
+.puzzle.circuit .tile.on { background: #ffd35a; box-shadow: 0 0 20px #ffd35a88; border-color: #fff2c4; }
+.puzzle.pipes .grid { gap: 2px; }
+.puzzle.pipes .tile { width: 54px; height: 54px; border-radius: 0; border-width: 1px; }
+.puzzle.pipes .socket { background: none; border-color: transparent; font-size: 26px; }
+.puzzle.pipes svg { width: 100%; height: 100%; stroke: #6b7e83; stroke-width: 11; fill: none; }
+.puzzle.pipes .on svg { stroke: var(--cell); filter: drop-shadow(0 0 5px var(--cell)); }
+.puzzle.keypad .tile { width: 96px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.puzzle.keypad .on { border-color: var(--odd); }
+.puzzle.memory .tile { font-size: 24px; color: rgba(255, 255, 255, 0.5); }
+.puzzle.memory .gap { background: none; border: 0; }
+.puzzle.memory .pad0 { background: #1d4a5c; } .puzzle.memory .pad1 { background: #5c4a1d; }
+.puzzle.memory .pad2 { background: #5c1d2c; } .puzzle.memory .pad3 { background: #1f5c33; }
+.puzzle.memory .pad0.on { background: #55d8ff; } .puzzle.memory .pad1.on { background: #ffd35a; }
+.puzzle.memory .pad2.on { background: #ff5a78; } .puzzle.memory .pad3.on { background: #6cff96; }
+.puzzle.memory .on { color: #000; transform: scale(1.1); }
+.puzzle.captcha .on { background: #1f5c8c; border-color: #8fd0ff; transform: scale(0.92); }
+.puzzle .verify { grid-column: 1 / -1; width: auto; height: 42px; font-size: 18px; font-weight: 700; background: #2b62c9; }
+.cage-lock { display: none; }
+.cage-lock.on { display: block; }
+.cage-lock .track { position: relative; width: 400px; height: 34px; margin: 16px auto 10px; background: #182327; border: 2px solid #46585d; border-radius: 4px; overflow: hidden; }
+.cage-lock .track b { position: absolute; top: 0; bottom: 0; background: #37c564; }
+.cage-lock .track i { position: absolute; top: -2px; bottom: -2px; width: 5px; margin-left: -2px; background: #fff; box-shadow: 0 0 8px #fff; }
+.cage-lock .pins { display: flex; justify-content: center; gap: 8px; }
+.cage-lock .pins span { width: 40px; height: 10px; border: 1px solid var(--good); border-radius: 2px; }
+.cage-lock .pins .on { background: var(--good); }
+.dark { position: absolute; inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: 10px; background: #000; opacity: 0; transition: opacity 0.9s ease-in; text-align: center; }
+.dark.on { opacity: 1; transition: opacity 0.05s; }
+.dark p { font-size: 26px; max-width: 30ch; opacity: 0; }
+.dark.on p { animation: surface 2.9s ease-in-out 0.5s both; }
+.dark small { display: block; margin-top: 10px; font-size: 17px; color: var(--dim); }
+@keyframes surface { 0%, 100% { opacity: 0; } 25%, 80% { opacity: 1; } }

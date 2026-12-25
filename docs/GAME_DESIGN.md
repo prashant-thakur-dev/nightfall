@@ -22,14 +22,15 @@ Use a rough 70% horror / 30% comedy target as a creative guide, not a strict tim
 - **Horror moments:** quiet corridors, failing lights, distant movement, scarce resources, uncertain monster position and pursuit.
 - **Comedy moments:** unexpected item reveal, absurd sound, silly animation, environmental joke, or a teammate's risky use of an item.
 - **Contrast rule:** comedy should be a temporary release valve. After a funny beat, preserve the possibility of danger.
-- **Never:** constant slapstick, meme spam, invincible joke weapons, random unavoidable damage, or jokes that erase the atmosphere.
+- **Memes (revised 2026-12-25 at the owner's request):** meme posters, blackout lines and puzzle quips are welcome. Use original art and text, never copied images.
+- **Never:** constant slapstick, invincible joke weapons, random unavoidable damage, or jokes that erase the atmosphere.
 
 ## 4. Audience and session
 
 - Audience: event attendees and casual browser players.
 - Platform: modern desktop browsers first.
 - Players: 1–4. Solo must remain a first-class mode; multiplayer can be layered in.
-- Session length: target 4–6 minutes.
+- Session length: target 5–10 minutes, with a 12-minute limit (revised 2026-12-25: a 6-minute clock made it feel like a speed run). The clock only shows for the last five minutes.
 - Input: keyboard and mouse.
 - First-time comprehension: player should understand the immediate objective and interaction within 30 seconds.
 
@@ -51,11 +52,12 @@ The creature's origin should remain mysterious in the first version. Do not over
 
 ## 7. Objectives and interaction
 
+- **Locked boxes:** the power cells, the fuse and one weapon sit in five locked boxes in five different rooms. Each box is a different puzzle: circuit (lights-out), wiring (rotate pipes), code lock (digits on wall notes in three rooms), memory (repeat the tune) and captcha. The game never says which box holds what. Boxes beep when the player is near. Mistakes are loud. A chase closes the puzzle.
 - Three power components are required. Place them in a clearly marked breaker or power panel.
 - Activating the breaker changes lighting/audio and enables the signal console.
-- **Side quest:** the lights are poor until the player finds the spare fuse and fits it in the Electrical Room. This brightens every room, and lets the monster see as far as if the flashlight were always on. It never blocks the mission.
-- **Map:** a findable map shows a minimap for that round only. It shows rooms, lockers and objectives, never the monster or loose items.
-- **Random placement:** power cells, tools, fuse and map are dealt onto about 30 spots each round. One random tool is always in the starting room.
+- **Side quest:** the lights are poor until the player wins the spare fuse from a box and fits it in the Electrical Room. This brightens every room, and lets the monster see as far as if the flashlight were always on. It never blocks the mission.
+- **Map:** a findable map shows a minimap for that round only. It fills in room by room as the player walks: the current room is bright, visited rooms are faint, the rest is blank. It never marks items, boxes, objectives or the monster.
+- **Random placement:** boxes, tools, map, code notes and posters move each round. One random tool is always in the starting room.
 - The signal console has a short interaction sequence with feedback and can create a noise event.
 - Activating the console opens/unlocks the exit after a brief, communicated delay.
 - The exit is a clear volume/trigger area. A valid escape requires the player to enter it while the exit is active.
@@ -67,7 +69,7 @@ The creature's origin should remain mysterious in the first version. Do not over
 - First-person camera; WASD movement; mouse look; Shift sprint; E interact; F flashlight; Esc pause.
 - **C toggles sneak:** slow, silent, and hidden behind low furniture. Sprinting cancels it.
 - **Lockers:** E hides the player. It works unless the monster was watching them get in.
-- **Health:** three hits end the round. After any hit the monster withdraws to a distant point for 9 seconds, so hits cannot chain.
+- **Being caught:** its face, about 3.4 seconds of darkness, then the player wakes in a random cage with the monster watching. It confiscates the item in hand. A timing lock opens the cage; misses are loud. The third time ends the round. It cannot hurt a caged player and leaves for 13 seconds, so catches cannot chain.
 - Use a modest stamina system only if it improves decisions. Sprinting drains stamina; standing/walking restores it.
 - Health/downed/revive mechanics are optional for first slice.
 - **Weapons (revised 2026-12-25 at the owner's request):** a plunger, a bat and a staple gun stun the monster for a few seconds and have few uses. It cannot be killed. After a stun it only flinches for 7 seconds, so weapons buy an escape and never replace avoidance, hiding and distraction.
@@ -89,6 +91,7 @@ Fairness requirements:
 - Telegraph danger before a close chase when possible.
 - Give players counterplay: break line of sight, move quietly, hide, throw a decoy or change route.
 - Do not let the monster teleport, see through solid walls, permanently camp an exit or instantly kill a player due to an unannounced random event.
+- After 55 seconds without contact it may patrol towards the player's part of the building. This is a patrol point, never the player's position.
 - A chase that lasts 20 seconds without a hit tires the monster out and it withdraws.
 - The monster can never enter the airlock.
 - Initial “learning” can be a small bounded preference system, such as checking a frequently used hiding location more often. It must be legible and counterable; no machine learning is needed.
@@ -114,7 +117,11 @@ Use a small number of optional background jokes:
 - A vending machine that says “OUT OF ORDER — AGAIN.”
 - A lab memo reminding staff not to feed “unregistered entities.”
 
-Keep jokes short and grounded in the facility's fiction. Don't fill every wall with memes.
+Nine random posters from a set of twelve hang on random walls each round.
+
+## 11b. Scares
+
+A scare director (`client/src/game/scares.ts`) paces harmless frights: a face that appears when the player turns to look around, figures that stand or run, footsteps behind, whispers, slamming lockers and failing lights. They do no damage, stop while the monster is near or the player is caged or hiding, and never cover an open puzzle. Settings can turn them off, and the briefing warns about them.
 
 ## 12. Map scope
 

@@ -4,6 +4,7 @@ import {
   tileAt, type Prop,
 } from '../../../../shared/src/map';
 import type { RoomId } from '../../../../shared/src/types';
+import { createCages } from './horror';
 import * as tex from './textures';
 
 export interface Fixture {
@@ -24,6 +25,7 @@ export interface WorldView {
   fuseLamp: THREE.MeshBasicMaterial;
   fuse: THREE.Object3D;
   vending: THREE.Object3D;
+  cageDoors: THREE.Group[];
 }
 
 /** Subtle floor tint per room, so players learn where they are. */
@@ -292,9 +294,12 @@ export function buildWorld(closedShutter: number): WorldView {
   addFixture(9, 4, false, 8);
   addFixture(10, 20, false, 8);
 
+  const cages = createCages();
+  group.add(cages.group);
+
   const consoleGlow = new THREE.PointLight(0x4be3c1, 1.6, 4, 1.8);
   consoleGlow.position.set(CONSOLE_POS.x - 0.3, 1.6, CONSOLE_POS.z);
   group.add(consoleGlow);
 
-  return { group, fixtures, exitDoor, exitLamp, consoleScreen, breakerLamp, fuseLamp, fuse, vending };
+  return { group, fixtures, exitDoor, exitLamp, consoleScreen, breakerLamp, fuseLamp, fuse, vending, cageDoors: cages.doors };
 }

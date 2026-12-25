@@ -1,10 +1,10 @@
 /** All tunable gameplay numbers. First-pass values: tune them through playtests. */
 
 export const ROUND = {
-  duration: 360,
+  duration: 720,
   componentsRequired: 3,
   exitDelay: 8,
-  warnings: [120, 60, 30, 10],
+  warnings: [300, 120, 60, 30, 10],
 };
 
 export const PLAYER = {
@@ -23,6 +23,17 @@ export const PLAYER = {
   exhaustedUntil: 20,
   hitInvulnerable: 3,
 };
+
+/** Being caught: its face, darkness, then a cage somewhere else. */
+export const CAPTURE = {
+  face: 0.9,
+  dark: 3.4,
+  /** It stands and watches you wake before it wanders off. */
+  stare: 2.4,
+  withdraw: 13,
+};
+
+export const PUZZLES = { boxes: 5, notes: 3, posters: 9 };
 
 export const INTERACT = {
   range: 2.4,
@@ -43,6 +54,9 @@ export const NOISE = {
   breaker: { radius: 18, intensity: 0.7 },
   consoleTick: { radius: 10, intensity: 0.5 },
   weapon: { radius: 13, intensity: 0.65 },
+  puzzlePad: { radius: 6, intensity: 0.3 },
+  puzzleBad: { radius: 15, intensity: 0.7 },
+  boxOpen: { radius: 8, intensity: 0.4 },
   consoleDone: { radius: 60, intensity: 1 },
 };
 
@@ -77,9 +91,12 @@ export const MONSTER = {
   searchMax: 10,
   searchRadius: 8,
   searchPoints: 3,
-  cooldownTime: 3,
+  cooldownTime: 7,
   /** After landing a hit it withdraws, blind and deaf, so hits can never be chained. */
   hitCooldownTime: 9,
+  /** With no contact for this long it wanders towards the player's part of the building. */
+  stalkAfter: 55,
+  stalkChance: 0.5,
   /** After a stun ends, weapons only make it flinch for this long. No stun loops. */
   stunImmunity: 7,
   flinch: 0.35,
@@ -144,7 +161,7 @@ export const KEY_ITEMS = {
   map: {
     name: 'Facility Map',
     icon: '🗺️',
-    description: 'Shows the whole floor. Press M to enlarge. Coffee stains are not rooms.',
+    description: 'Draws each room as you walk into it. Press M to enlarge. The rest is your problem.',
   },
 } as const;
 export const PICKUP_INFO = { ...ITEMS, ...KEY_ITEMS };

@@ -295,3 +295,163 @@ export const haloTexture = () =>
     g.fillStyle = grad;
     g.fillRect(0, 0, w, h);
   });
+
+export const boxFaceTexture = (icon: string, color: string) =>
+  paint(256, 166, (g, w, h) => {
+    g.fillStyle = '#071013';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = color;
+    g.lineWidth = 8;
+    g.strokeRect(8, 8, w - 16, h - 16);
+    g.fillStyle = color;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `700 ${icon.length > 2 ? 84 : 104}px "Segoe UI Emoji", "Arial Narrow", Arial`;
+    g.fillText(icon, w / 2, h / 2 + 6);
+  });
+
+export const noteTexture = (symbol: string, digit: number) =>
+  paint(192, 192, (g, w, h) => {
+    g.fillStyle = '#f0dc5c';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(120,90,0,.25)';
+    g.fillRect(0, 0, w, 26);
+    g.fillStyle = '#1c1a12';
+    g.textAlign = 'center';
+    g.font = '700 26px "Comic Sans MS", cursive';
+    g.fillText('do NOT share', w / 2, 58);
+    g.font = '700 84px "Comic Sans MS", cursive';
+    g.fillText(`${symbol} ${digit}`, w / 2, 146);
+  });
+
+/** The face in the dark: gouged eyes, a mouth that opens too far. */
+export const phantomTexture = () =>
+  paint(384, 512, (g, w, h) => {
+    const rng = createRng(666);
+    const cx = w / 2;
+    g.save();
+    g.beginPath();
+    g.ellipse(cx, h * 0.47, w * 0.42, h * 0.46, 0, 0, 7);
+    g.clip();
+    const skin = g.createRadialGradient(cx, h * 0.33, 20, cx, h * 0.5, h * 0.5);
+    skin.addColorStop(0, '#f1ece2');
+    skin.addColorStop(0.55, '#b9b2a6');
+    skin.addColorStop(1, '#2b2626');
+    g.fillStyle = skin;
+    g.fillRect(0, 0, w, h);
+    // Veins
+    for (let i = 0; i < 46; i++) {
+      g.strokeStyle = `rgba(70,20,34,${0.15 + rng() * 0.35})`;
+      g.lineWidth = 0.8 + rng() * 2;
+      g.beginPath();
+      let x = rng() * w;
+      let y = rng() * h;
+      g.moveTo(x, y);
+      for (let k = 0; k < 6; k++) g.lineTo((x += (rng() - 0.5) * 44), (y += rng() * 26));
+      g.stroke();
+    }
+    const hole = (x: number, y: number, rx: number, ry: number, tilt: number) => {
+      g.save();
+      g.translate(x, y);
+      g.rotate(tilt);
+      g.scale(rx, ry);
+      const d = g.createRadialGradient(0, 0, 0.35, 0, 0, 1.45);
+      d.addColorStop(0, '#000');
+      d.addColorStop(0.55, 'rgba(8,0,2,.96)');
+      d.addColorStop(1, 'rgba(40,8,14,0)');
+      g.fillStyle = d;
+      g.fillRect(-1.5, -1.5, 3, 3);
+      g.restore();
+    };
+    for (const s of [-1, 1]) {
+      const x = cx + s * w * 0.185;
+      hole(x, h * 0.34, 50, 60, s * -0.25);
+      // Something has been running down its cheeks
+      for (let i = 0; i < 5; i++) {
+        const dx = x + (rng() - 0.5) * 50;
+        const len = 60 + rng() * 170;
+        const run = g.createLinearGradient(0, h * 0.4, 0, h * 0.4 + len);
+        run.addColorStop(0, 'rgba(12,0,3,.95)');
+        run.addColorStop(1, 'rgba(50,0,8,0)');
+        g.fillStyle = run;
+        g.fillRect(dx, h * 0.39, 3 + rng() * 7, len);
+      }
+      g.fillStyle = '#fff';
+      g.beginPath();
+      g.arc(x + s * -4, h * 0.345, 6.5, 0, 7);
+      g.fill();
+      // Hollow cheeks
+      hole(cx + s * w * 0.31, h * 0.58, 26, 60, s * 0.2);
+    }
+    hole(cx - 9, h * 0.5, 7, 15, 0.2);
+    hole(cx + 9, h * 0.5, 7, 15, -0.2);
+    // Mouth
+    hole(cx, h * 0.73, 74, 104, 0);
+    g.fillStyle = '#050001';
+    g.beginPath();
+    g.ellipse(cx, h * 0.73, 66, 96, 0, 0, 7);
+    g.fill();
+    const throat = g.createRadialGradient(cx, h * 0.77, 4, cx, h * 0.77, 60);
+    throat.addColorStop(0, 'rgba(120,6,16,.75)');
+    throat.addColorStop(1, 'rgba(60,0,6,0)');
+    g.fillStyle = throat;
+    g.fillRect(0, h * 0.55, w, h * 0.4);
+    for (const up of [1, -1]) {
+      for (let i = -5; i <= 5; i++) {
+        const x = cx + i * 11.5;
+        const edge = h * 0.73 - up * 94 * Math.sqrt(Math.max(0, 1 - ((i * 11.5) / 68) ** 2));
+        const len = (22 + rng() * 24) * up;
+        g.fillStyle = `rgb(${190 + rng() * 40},${176 + rng() * 30},${130 + rng() * 30})`;
+        g.beginPath();
+        g.moveTo(x - 6, edge);
+        g.lineTo(x + 6, edge);
+        g.lineTo(x + (rng() - 0.5) * 6, edge + len);
+        g.fill();
+      }
+    }
+    grime(g, w, h, 71, 26);
+    g.restore();
+  });
+
+/** Staff-room humour. Original drawings; only the jokes are borrowed from the internet at large. */
+type Meme = [title: string, rows: [string, number, string?][], bg: string, art?: string];
+const MEMES: Meme[] = [
+  ['fine', [['THIS IS FINE', 56, '#2a1206']], '#f0a03c', '🦆'],
+  ['skill', [['SKILL', 92, '#fff'], ['ISSUE', 92], ['', 10], ['Morrowgate Safety Dept.', 26, '#ffd9cf']], '#a3231a', '💀'],
+  ['month', [['EMPLOYEE', 54, '#4a3208'], ['OF THE MONTH', 54], ['Kevin (12 months running)', 28, '#7a5a1c']], '#f2dc9a', '👹'],
+  ['exit', [['404', 120, '#9fe9ee'], ['EXIT NOT FOUND', 46, '#fff']], '#0d2429', '🚪'],
+  ['nobody', [['Nobody:', 46, '#222'], ['Absolutely nobody:', 38], ['Kevin at 3 a.m.:', 42, '#a02a1c'], ['*breathing*', 46]], '#ecebe4', '👁️'],
+  ['turn', [['HAVE YOU TRIED', 46, '#12331d'], ['TURNING IT OFF', 46], ['AND NOT', 46], ['LOOKING BEHIND YOU?', 36, '#a02a1c']], '#b9dcbf', '🔌'],
+  ['calm', [['KEEP CALM', 62, '#fff'], ['AND', 34], ["DON'T TURN", 58], ['AROUND', 62]], '#7a1420', '🕯️'],
+  ['simply', [['ONE DOES NOT', 50, '#fff'], ['SIMPLY', 62], ['WALK PAST KEVIN', 42, '#ffd35a']], '#3a3f34', '🚶'],
+  ['duck', [['RUBBER DUCK', 54, '#3a2a02'], ['DEBUGGING', 56], ['It listens. It judges.', 28, '#6a4c08']], '#ffd84a', '🦆'],
+  ['meeting', [['THIS HUNT', 54, '#1d2440'], ['COULD HAVE BEEN', 42], ['AN EMAIL', 60]], '#cfd8ea', '📧'],
+  ['grass', [['TOUCH GRASS', 56, '#0f3316'], ['(surface access revoked)', 27, '#3c6a44']], '#a8dc8e', '🌱'],
+  ['sus', [['IF YOU SEE', 50, '#fff'], ['SOMETHING SUS', 50, '#ff8f6b'], ['no you did not', 36, '#fff']], '#22262e', '📮'],
+];
+export const memeTexture = (index: number) => {
+  const [, rows, bg, art] = MEMES[index % MEMES.length];
+  return paint(384, 480, (g, w, h) => {
+    g.fillStyle = bg;
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(0,0,0,.35)';
+    g.lineWidth = 6;
+    g.strokeRect(10, 10, w - 20, h - 20);
+    if (art) {
+      g.font = '150px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#fff';
+      if (index % MEMES.length === 0) {
+        g.font = '92px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+        for (const x of [66, 192, 318]) g.fillText('🔥', x, 210);
+        g.font = '150px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+      }
+      g.fillText(art, w / 2, 128);
+    }
+    const total = rows.reduce((n, [, size]) => n + size * 1.18, 0);
+    lines(g, rows, w, 225 + (230 - total) / 2);
+    grime(g, w, h, 80 + index, 16);
+  });
+};
+export const MEME_COUNT = MEMES.length;
