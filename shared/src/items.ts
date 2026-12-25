@@ -1,0 +1,58 @@
+import { ITEMS } from './config';
+import type { ItemId } from './types';
+
+export interface Slot {
+  item: ItemId;
+  count: number;
+}
+
+/** Two stackable slots with a per-item cooldown. No rendering or timing side effects. */
+export class Inventory {
+  readonly slots: (Slot | null)[] = [null, null];
+  active = 0;
+  private readyAt: Record<ItemId, number> = { duck: 0, noodles: 0 };
+
+  add(item: ItemId): boolean {
+    const existing = this.slots.find((s) => s?.item === item);
+    if (existing) {
+      if (existing.count >= ITEMS[item].maxStack) return false;
+      existing.count++;
+      return true;
+    }
+    const free = this.slots.indexOf(null);
+    if (free < 0) return false;
+    this.slots[free] = { item, count: 1 };
+    if (!this.slots[this.active]) this.active = free;
+    return true;
+  }
+
+  select(index: number): void {
+    if (index >= 0 && index < this.slots.length) this.active = index;
+  }
+
+  get held(): Slot | null {
+    return this.slots[this.active];
+  }
+
+  isReady(item: ItemId, now: number): boolean {
+    return now >= this.readyAt[item];
+  }
+
+  startCooldown(item: ItemId, now: number): void {
+    this.readyAt[item] = now + ITEMS[item].cooldown;
+  }
+
+  /** Remove one charge. Returns false when the player does not own the item. */
+  consume(item: ItemId): boolean {
+    const i = this.slots.findIndex((s) => s?.item === item);
+    const slot = this.slots[i];
+    if (!slot) return false;
+    slot.count--;
+    if (slot.count <= 0) {
+      this.slots[i] = null;
+      const other = this.slots.findIndex((s) => s !== null);
+      if (this.active === i && other >= 0) this.active = other;
+    }
+    return true;
+  }
+}

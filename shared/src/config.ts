@@ -1,0 +1,116 @@
+/** All tunable gameplay numbers. First-pass values: tune them through playtests. */
+
+export const ROUND = {
+  duration: 360,
+  componentsRequired: 3,
+  exitDelay: 8,
+  warnings: [120, 60, 30, 10],
+};
+
+export const PLAYER = {
+  radius: 0.35,
+  eye: 1.62,
+  eyeCrouched: 0.95,
+  walk: 2.9,
+  sprint: 4.9,
+  crouch: 1.5,
+  health: 3,
+  stamina: 100,
+  drain: 18,
+  regen: 11,
+  regenDelay: 0.8,
+  /** After hitting zero, sprint is locked until this much is recovered. */
+  exhaustedUntil: 20,
+  hitInvulnerable: 3,
+};
+
+export const INTERACT = {
+  range: 2.4,
+  breakerHold: 1.2,
+  consoleHold: 5,
+};
+
+export const NOISE = {
+  life: 4,
+  /** Hearing radius multiplier when solid geometry is in the way. */
+  occluded: 0.75,
+  walk: { radius: 4, intensity: 0.3 },
+  sprint: { radius: 11, intensity: 0.6 },
+  throw: { radius: 5, intensity: 0.35 },
+  squeak: { radius: 24, intensity: 1 },
+  slurp: { radius: 12, intensity: 0.7 },
+  vending: { radius: 14, intensity: 0.7 },
+  breaker: { radius: 18, intensity: 0.7 },
+  consoleTick: { radius: 10, intensity: 0.5 },
+  consoleDone: { radius: 60, intensity: 1 },
+};
+
+export const MONSTER = {
+  radius: 0.45,
+  patrolSpeed: 1.8,
+  poweredPatrolSpeed: 2.1,
+  investigateSpeed: 2.9,
+  chaseSpeed: 4.1,
+  searchSpeed: 2.4,
+  turnRate: 6,
+  sightLit: 12,
+  sightDark: 8,
+  sightChase: 13,
+  crouchFactor: 0.65,
+  /** Cosine of the half field of view (about 115 degrees total). */
+  fovCos: Math.cos((57.5 * Math.PI) / 180),
+  /** Inside this distance it notices a non-crouching player in any direction. */
+  closeRange: 2.4,
+  awareNear: 1.9,
+  awareFar: 0.5,
+  awareDecay: 0.35,
+  suspicious: 0.45,
+  patrolPause: 1.6,
+  investigateMax: 16,
+  confusedTime: 2.4,
+  loseSightGrace: 1,
+  chaseBlindMax: 5,
+  /** It tires: a chase this long without a hit ends in a withdrawal. */
+  chaseMax: 20,
+  exhaustedTime: 6,
+  searchMax: 10,
+  searchRadius: 8,
+  searchPoints: 3,
+  cooldownTime: 3,
+  /** After landing a hit it withdraws, blind and deaf, so hits can never be chained. */
+  hitCooldownTime: 9,
+  withdrawSpeed: 3.2,
+  withdrawDistance: 14,
+  lungeStart: 1.5,
+  lungeHit: 1.9,
+  lungeWindup: 0.4,
+  lungeRecover: 0.7,
+};
+
+export const ITEMS = {
+  duck: {
+    name: 'Cursed Rubber Duck',
+    icon: '🦆',
+    description: 'Throw it. It squeaks. Something comes to see why.',
+    maxStack: 3,
+    cooldown: 1,
+  },
+  noodles: {
+    name: 'Emergency Noodles',
+    icon: '🍜',
+    description: 'Restores stamina. Cannot be eaten with dignity, or quietly.',
+    maxStack: 3,
+    cooldown: 0.6,
+  },
+} as const;
+
+export const DUCK = {
+  speed: 9,
+  lift: 2.6,
+  gravity: 12,
+  radius: 0.18,
+  squeaks: [0, 0.75, 1.5],
+};
+
+export const NOODLES = { duration: 2.4, restore: 45, moveFactor: 0.5 };
+export const VENDING_KICKS = 3;

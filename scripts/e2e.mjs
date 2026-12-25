@@ -1,0 +1,281 @@
+/**
+ * Real-browser test in installed Chrome. Scenarios run one at a time to keep the machine responsive.
+ *   npm run e2e            every scenario
+ *   npm run e2e -- round   one scenario
+ * Needs `npm run dev`; `prod` also needs `npm run build && npm run preview`, and `demo` needs `npm run demo`.
+ */
+import { mkdirSync } from 'node:fs';
+import os from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const DEV = process.env.DEV_URL ?? 'http://localhost:5173';
+const PROD = process.env.PROD_URL ?? 'http://localhost:4173';
+os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
+mkdirSync('artifacts', { recursive: true });
+
+const assert = (ok, message) => {
+  if (!ok) throw new Error(message);
+};
+const sim = (page, fn, arg) => page.evaluate(`(${fn})(window.__nightfall.game, ${JSON.stringify(arg) ?? 'undefined'})`);
+const shot = (page, name) => page.screenshot({ path: `artifacts/${name}.png` });
+
+async function enter(page, url = DEV) {
+  await page.goto(url);
+  if (url === DEV) await page.waitForFunction(() => window.__nightfall);
+  await page.getByRole('button', { name: 'Play solo' }).click();
+  await page.getByRole('button', { name: 'Enter the facility' }).click();
+  await page.waitForFunction(() => document.pointerLockElement !== null, null, { timeout: 10000 });
+}
+/** Keep the creature out of tests that are not about it. */
+const calm = (page) => sim(page, (g) => { g.sim.monster.update = () => {}; g.sim.monster.pos = { x: 47, z: 3 }; });
+/** Put the player somewhere, facing a point. */
+const place = (page, from, at) => sim(page, (g, a) => {
+  const p = g.sim.player.pos;
+  p.x = a.from.x; p.z = a.from.z;
+  const d = Math.hypot(a.at.x - p.x, a.at.z - p.z);
+  g.input.yaw = Math.atan2(-(a.at.x - p.x), -(a.at.z - p.z));
+  g.input.pitch = Math.atan2((a.at.y ?? 1.6) - 1.62, d);
+}, { from, at });
+
+const scenarios = {
+  /** Every control, with real key and mouse events. */
+  async controls(page) {
+    await page.goto(DEV);
+    await page.waitForTimeout(1200);
+    await shot(page, '01-title');
+    await page.getByRole('button', { name: 'Controls' }).click();
+    await shot(page, '02-controls');
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByLabel(/Mouse sensitivity/).fill('1.5');
+    await shot(page, '03-settings');
+    await page.keyboard.press('Escape');
+    assert(await page.evaluate(() => JSON.parse(localStorage.getItem('nightfall.settings')).sensitivity === 1.5), 'settings persist');
+    assert(await page.getByRole('button', { name: /Co-op/ }).isDisabled(), 'co-op must be disabled');
+    await page.getByRole('button', { name: 'Play solo' }).click();
+    await shot(page, '04-briefing');
+    await page.getByRole('button', { name: 'Enter the facility' }).click();
+    await page.waitForFunction(() => document.pointerLockElement !== null);
+    await calm(page);
+    await page.waitForTimeout(600);
+    await shot(page, '05-spawn');
+
+    const pos = () => sim(page, (g) => ({ ...g.sim.player.pos }));
+    const a = await pos();
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(500);
+    await page.keyboard.up('KeyW');
+    const b = await pos();
+    assert(b.z < a.z - 0.7, 'W moves forward');
+    const yaw = await sim(page, (g) => g.sim.player.yaw);
+    await page.mouse.move(700, 400);
+    await page.mouse.move(820, 400, { steps: 4 });
+    await page.waitForTimeout(100);
+    assert((await sim(page, (g) => g.sim.player.yaw)) !== yaw, 'mouse turns the view');
+    await page.keyboard.press('KeyF');
+    await page.waitForTimeout(150);
+    assert(!(await sim(page, (g) => g.sim.player.flashlight)), 'F turns the flashlight off');
+    await page.keyboard.press('KeyF');
+    await page.keyboard.press('KeyC');
+    await page.waitForTimeout(150);
+    assert(await sim(page, (g) => g.sim.player.crouching), 'C sneaks');
+    await page.keyboard.press('KeyC');
+
+    // First discovery: the duck on the vestibule crate.
+    await place(page, { x: 27.4, z: 31 }, { x: 29, y: 1.2, z: 31 });
+    await page.getByText('Take Cursed Rubber Duck').waitFor({ timeout: 3000 });
+    await shot(page, '06-duck-prompt');
+    await page.keyboard.press('KeyE');
+    await page.waitForTimeout(400);
+    await shot(page, '07-duck-held');
+    await place(page, { x: 24, z: 32 }, { x: 24, y: 1.6, z: 26 });
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForTimeout(2600);
+    await shot(page, '08-duck-thrown');
+    const duck = await sim(page, (g) => ({ squeaks: g.sim.ducks[0]?.squeaks, held: g.sim.inventory.held }));
+    assert(duck.squeaks >= 2 && duck.held === null, `duck squeaks and is used up: ${JSON.stringify(duck)}`);
+
+    // Noodles
+    await place(page, { x: 3.3, z: 21.6 }, { x: 3.3, y: 1.1, z: 23.45 });
+    await page.getByText('Take Emergency Noodles').waitFor({ timeout: 3000 });
+    await page.keyboard.press('KeyE');
+    await sim(page, (g) => { g.sim.player.stamina = 20; });
+    await page.waitForTimeout(150);
+    await page.keyboard.press('KeyQ');
+    await page.waitForTimeout(1000);
+    await shot(page, '09-slurp');
+    await page.waitForTimeout(1900);
+    assert(await sim(page, (g) => g.sim.stats.noodlesSlurped === 1 && g.sim.player.stamina > 60), 'noodles restore stamina');
+
+    // Vending machine pays out on the third kick
+    await place(page, { x: 3, z: 18.6 }, { x: 3, y: 1.3, z: 16.8 });
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('KeyE');
+      await page.waitForTimeout(350);
+    }
+    await shot(page, '10-vending');
+    assert(await sim(page, (g) => g.sim.inventory.held?.item === 'noodles'), 'vending machine gives noodles');
+
+    // Locker
+    await place(page, { x: 17, z: 18.4 }, { x: 17, y: 1.3, z: 16.8 });
+    await page.waitForTimeout(150);
+    await page.keyboard.press('KeyE');
+    await page.waitForTimeout(500);
+    await shot(page, '11-locker');
+    assert((await sim(page, (g) => g.sim.player.locker)) !== null, 'E hides in a locker');
+    await page.keyboard.press('KeyE');
+
+    // Pause freezes the clock; resume continues it.
+    await page.evaluate(() => document.exitPointerLock());
+    await page.getByRole('heading', { name: 'Paused' }).waitFor();
+    const t = await sim(page, (g) => g.sim.time);
+    await page.waitForTimeout(700);
+    assert((await sim(page, (g) => g.sim.time)) === t, 'pause stops time');
+    await shot(page, '12-pause');
+    await page.waitForTimeout(800);
+    await page.getByRole('button', { name: 'Resume' }).click();
+    await page.waitForFunction(() => document.pointerLockElement !== null);
+    await page.waitForTimeout(400);
+    assert((await sim(page, (g) => g.sim.time)) > t, 'resume restarts time');
+  },
+
+  /** Views of each room and of the creature, for a human to look at. */
+  async gallery(page) {
+    await enter(page);
+    await calm(page);
+    const views = {
+      storage: [{ x: 11, z: 9 }, { x: 4, z: 3 }], lab: [{ x: 29, z: 9 }, { x: 18, z: 3 }],
+      power: [{ x: 45, z: 9 }, { x: 34.4, y: 1.3, z: 5 }], break: [{ x: 12, z: 22 }, { x: 3, z: 17 }],
+      hall: [{ x: 29, z: 22.5 }, { x: 18, z: 17 }], signal: [{ x: 41, z: 18 }, { x: 47, y: 1.2, z: 21 }],
+      corridor: [{ x: 6, z: 13 }, { x: 40, z: 13 }], exit: [{ x: 41, z: 27 }, { x: 43, y: 1.7, z: 29 }],
+    };
+    for (const [name, [from, at]] of Object.entries(views)) {
+      await place(page, from, at);
+      await page.waitForTimeout(350);
+      await shot(page, `room-${name}`);
+    }
+    await sim(page, (g) => { g.sim.powered = true; g.sim.phase = 'SIGNAL'; });
+    await place(page, ...views.signal);
+    await page.waitForTimeout(1500);
+    await shot(page, 'room-signal-powered');
+    const pose = (x, state) => sim(page, (g, a) => {
+      const m = g.sim.monster;
+      m.pos = { x: a.x, z: 13 }; m.yaw = Math.PI / 2; m.state = a.state; m.speed = 0;
+    }, { x, state });
+    await place(page, { x: 14, z: 13 }, { x: 20, z: 13 });
+    await pose(20, 'PATROL');
+    await page.waitForTimeout(900);
+    await shot(page, 'monster-patrol');
+    await pose(17, 'CHASE');
+    await page.waitForTimeout(900);
+    await shot(page, 'monster-chase');
+  },
+
+  /** The bot plays whole rounds in the real client; then checks results, restart and leaks. */
+  async round(page) {
+    await enter(page);
+    const seen = [];
+    let baseline = null;
+    for (let i = 0; i < 4; i++) {
+      await page.evaluate(() => window.__nightfall.autopilot(true, 8));
+      if (i === 1) {
+        await page.waitForTimeout(1500);
+        await shot(page, 'round-midgame');
+      }
+      await page.getByRole('button', { name: 'Go again' }).waitFor({ timeout: 58000 });
+      seen.push(await page.locator('h1').innerText());
+      if (i < 2) await shot(page, `round-result-${i + 1}`);
+      await page.waitForTimeout(1300);
+      await page.getByRole('button', { name: 'Go again' }).click();
+      await page.waitForFunction(() => window.__nightfall.game.sim.time < 2 && document.pointerLockElement !== null);
+      await page.evaluate(() => window.__nightfall.autopilot(false));
+      const fresh = await sim(page, (g) => ({ c: g.sim.stats.components, h: g.sim.player.health, d: g.sim.ducks.length, p: g.sim.powered, slots: g.sim.inventory.slots }));
+      assert(fresh.h === 3 && !fresh.p && fresh.c === 0 && fresh.d === 0, `restart is clean: ${JSON.stringify(fresh)}`);
+      await page.waitForTimeout(300);
+      const mem = await sim(page, (g) => g.memory);
+      baseline ??= mem;
+      assert(mem.geometries <= baseline.geometries * 1.15 && mem.textures <= baseline.textures + 4, `leak: ${JSON.stringify({ baseline, mem })}`);
+    }
+    console.log('   outcomes:', seen.join(', '), 'memory', JSON.stringify(baseline));
+    assert(seen.includes('You escaped'), 'the bot should escape at least once in 4 rounds');
+  },
+
+  /** Loss by capture with the real creature, and frame rate. */
+  async caught(page) {
+    await enter(page);
+    await sim(page, (g) => {
+      g.sim.player.health = 1;
+      g.sim.player.pos.x = 17; g.sim.player.pos.z = 27;
+      g.input.yaw = -Math.PI / 2;
+      g.sim.monster.pos = { x: 25, z: 27 }; g.sim.monster.yaw = Math.PI / 2;
+      g.sim.monster.pause = 5;
+    });
+    const fps = await page.evaluate(() => new Promise((done) => {
+      let n = 0;
+      const t0 = performance.now();
+      const tick = () => (++n, performance.now() - t0 > 1500 ? done(Math.round(n / 1.5)) : requestAnimationFrame(tick));
+      tick();
+    }));
+    console.log('   fps', fps, await page.evaluate(() => {
+      const gl = document.querySelector('canvas').getContext('webgl2');
+      const x = gl.getExtension('WEBGL_debug_renderer_info');
+      return x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'unknown GPU';
+    }));
+    await page.waitForFunction(() => window.__nightfall.game.sim.outcome === 'caught', null, { timeout: 15000 });
+    await page.waitForTimeout(600);
+    await shot(page, 'caught-face');
+    await page.getByRole('heading', { name: 'It caught you' }).waitFor({ timeout: 5000 });
+    await shot(page, 'caught-result');
+  },
+
+  /** The double-click demo file, opened from disk with no server. */
+  async demo(page) {
+    await enter(page, pathToFileURL('NIGHTFALL-demo.html').href);
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(1200);
+    await page.keyboard.up('KeyW');
+    await shot(page, 'demo');
+    assert(await page.getByText('Find 3 power cells').isVisible(), 'HUD is visible');
+  },
+
+  /** The production bundle boots, plays and ships no test hooks. */
+  async prod(page) {
+    await enter(page, PROD);
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(1500);
+    await page.keyboard.up('KeyW');
+    await shot(page, 'prod');
+    assert((await page.evaluate(() => typeof window.__nightfall)) === 'undefined', 'no test hooks in production');
+    assert(await page.getByText('Find 3 power cells').isVisible(), 'HUD is visible');
+  },
+};
+
+const wanted = process.argv.slice(2);
+const names = wanted.length ? wanted : Object.keys(scenarios);
+const run = async (name) => {
+  const errors = [];
+  const browser = await chromium.launch({ channel: 'chrome', headless: process.env.HEADED !== '1', args: ['--use-angle=d3d11', '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(String(e)));
+  try {
+    await scenarios[name](page);
+    // GPU driver chatter about readPixels comes from taking screenshots, not from the game.
+    const real = errors.filter((e) => !e.includes('GPU stall due to ReadPixels'));
+    assert(real.length === 0, `console: ${[...new Set(real)].slice(0, 4).join(' | ')}`);
+    return `PASS ${name}`;
+  } catch (e) {
+    await shot(page, `FAIL-${name}`).catch(() => {});
+    return `FAIL ${name}: ${e.message}\n     console: ${[...new Set(errors)].slice(0, 4).join(' | ')}`;
+  } finally {
+    await browser.close();
+  }
+};
+// One browser at a time, below normal priority, so the machine stays usable.
+const results = [];
+const queue = [...names];
+for (const n of queue) results.push(await run(n));
+console.log(results.join('\n'));
+process.exit(results.every((r) => r.startsWith('PASS')) ? 0 : 1);
