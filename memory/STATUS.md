@@ -6,9 +6,9 @@
 - Full round: 5 locked puzzle boxes hold 3 power cells, the fuse and a weapon; then breaker, signal console, 8 s airlock delay, escape. 12-minute limit. Restart works.
 - Puzzles (`shared/src/puzzles.ts`): circuit, pipes, keypad with wall notes, memory, captcha, and the cage lock.
 - Being caught: face, blackout, random cage, held item confiscated. Third time ends the round.
-- Scares (`client/src/game/scares.ts`), meme posters and lines. Jump scares can be turned off in Settings.
+- Scares (`client/src/game/scares.ts`) all use the Cursed Doll (`createDoll` in `world/horror.ts`): she stands, runs past, or screams in your face. Meme posters and lines. Jump scares can be turned off in Settings.
 - WASD, mouse, sprint and stamina, C sneak, E interact, F flashlight, click/Q use or attack, 1-5/wheel switch, M map, Esc pause.
-- One monster ("Kevin"): PATROL, INVESTIGATE, CHASE, SEARCH, COOLDOWN.
+- One monster, the Faceless Stalker (`world/stalker.ts`, staff badge still says "Kevin"): PATROL, INVESTIGATE, CHASE, SEARCH, COOLDOWN.
 - Cursed Rubber Duck and Emergency Noodles, plus six inspectable jokes. Third vending machine kick gives noodles.
 - Weapons: plunger, bat, staple gun. They stun, never kill.
 - Side quest: win the fuse from a box, fit it in the Electrical Room, lights come on. Findable map fills in only the rooms you have walked through.

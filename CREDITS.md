@@ -14,3 +14,7 @@ All recordings are Creative Commons 0 (public domain) from freesound.org, checke
 | scream-woman.mp3 | [Demonic Woman Scream](https://freesound.org/s/333832/) | nick121087 |
 | scream-raw.mp3 | [Girl Screaming_01](https://freesound.org/s/400183/) | tomattka |
 | scream-girl.mp3 | [Scream](https://freesound.org/s/219856/) | claracarpintero |
+
+## Artwork
+
+The Cursed Doll images in `client/src/game/world/art/` are cut from a concept sheet supplied by the project owner. The Faceless Stalker model is original code based on the same sheet. These are not covered by the CC0 note above.

@@ -324,93 +324,33 @@ export const noteTexture = (symbol: string, digit: number) =>
     g.fillText(`${symbol} ${digit}`, w / 2, 146);
   });
 
-/** The face in the dark: gouged eyes, a mouth that opens too far. */
-export const phantomTexture = () =>
-  paint(384, 512, (g, w, h) => {
-    const rng = createRng(666);
-    const cx = w / 2;
-    g.save();
-    g.beginPath();
-    g.ellipse(cx, h * 0.47, w * 0.42, h * 0.46, 0, 0, 7);
-    g.clip();
-    const skin = g.createRadialGradient(cx, h * 0.33, 20, cx, h * 0.5, h * 0.5);
-    skin.addColorStop(0, '#f1ece2');
-    skin.addColorStop(0.55, '#b9b2a6');
-    skin.addColorStop(1, '#2b2626');
-    g.fillStyle = skin;
+/** Stretched, bloodless skin: mottling and veins, brighter than its material so tints work. */
+export const skinTexture = () =>
+  paint(256, 512, (g, w, h) => {
+    g.fillStyle = '#d9cfca';
     g.fillRect(0, 0, w, h);
-    // Veins
-    for (let i = 0; i < 46; i++) {
-      g.strokeStyle = `rgba(70,20,34,${0.15 + rng() * 0.35})`;
-      g.lineWidth = 0.8 + rng() * 2;
+    const rng = createRng(404);
+    for (let i = 0; i < 150; i++) {
+      const x = rng() * w;
+      const y = rng() * h;
+      const r = 10 + rng() * 46;
+      const spot = g.createRadialGradient(x, y, 0, x, y, r);
+      spot.addColorStop(0, `rgba(${rng() < 0.5 ? '92,62,72' : '70,66,78'},${0.08 + rng() * 0.16})`);
+      spot.addColorStop(1, 'rgba(80,60,70,0)');
+      g.fillStyle = spot;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let i = 0; i < 60; i++) {
+      g.strokeStyle = `rgba(${rng() < 0.4 ? '110,36,48' : '66,56,80'},${0.12 + rng() * 0.25})`;
+      g.lineWidth = 0.6 + rng() * 1.6;
       g.beginPath();
       let x = rng() * w;
       let y = rng() * h;
       g.moveTo(x, y);
-      for (let k = 0; k < 6; k++) g.lineTo((x += (rng() - 0.5) * 44), (y += rng() * 26));
+      for (let k = 0; k < 8; k++) g.lineTo((x += (rng() - 0.5) * 26), (y += rng() * 24));
       g.stroke();
     }
-    const hole = (x: number, y: number, rx: number, ry: number, tilt: number) => {
-      g.save();
-      g.translate(x, y);
-      g.rotate(tilt);
-      g.scale(rx, ry);
-      const d = g.createRadialGradient(0, 0, 0.35, 0, 0, 1.45);
-      d.addColorStop(0, '#000');
-      d.addColorStop(0.55, 'rgba(8,0,2,.96)');
-      d.addColorStop(1, 'rgba(40,8,14,0)');
-      g.fillStyle = d;
-      g.fillRect(-1.5, -1.5, 3, 3);
-      g.restore();
-    };
-    for (const s of [-1, 1]) {
-      const x = cx + s * w * 0.185;
-      hole(x, h * 0.34, 50, 60, s * -0.25);
-      // Something has been running down its cheeks
-      for (let i = 0; i < 5; i++) {
-        const dx = x + (rng() - 0.5) * 50;
-        const len = 60 + rng() * 170;
-        const run = g.createLinearGradient(0, h * 0.4, 0, h * 0.4 + len);
-        run.addColorStop(0, 'rgba(12,0,3,.95)');
-        run.addColorStop(1, 'rgba(50,0,8,0)');
-        g.fillStyle = run;
-        g.fillRect(dx, h * 0.39, 3 + rng() * 7, len);
-      }
-      g.fillStyle = '#fff';
-      g.beginPath();
-      g.arc(x + s * -4, h * 0.345, 6.5, 0, 7);
-      g.fill();
-      // Hollow cheeks
-      hole(cx + s * w * 0.31, h * 0.58, 26, 60, s * 0.2);
-    }
-    hole(cx - 9, h * 0.5, 7, 15, 0.2);
-    hole(cx + 9, h * 0.5, 7, 15, -0.2);
-    // Mouth
-    hole(cx, h * 0.73, 74, 104, 0);
-    g.fillStyle = '#050001';
-    g.beginPath();
-    g.ellipse(cx, h * 0.73, 66, 96, 0, 0, 7);
-    g.fill();
-    const throat = g.createRadialGradient(cx, h * 0.77, 4, cx, h * 0.77, 60);
-    throat.addColorStop(0, 'rgba(120,6,16,.75)');
-    throat.addColorStop(1, 'rgba(60,0,6,0)');
-    g.fillStyle = throat;
-    g.fillRect(0, h * 0.55, w, h * 0.4);
-    for (const up of [1, -1]) {
-      for (let i = -5; i <= 5; i++) {
-        const x = cx + i * 11.5;
-        const edge = h * 0.73 - up * 94 * Math.sqrt(Math.max(0, 1 - ((i * 11.5) / 68) ** 2));
-        const len = (22 + rng() * 24) * up;
-        g.fillStyle = `rgb(${190 + rng() * 40},${176 + rng() * 30},${130 + rng() * 30})`;
-        g.beginPath();
-        g.moveTo(x - 6, edge);
-        g.lineTo(x + 6, edge);
-        g.lineTo(x + (rng() - 0.5) * 6, edge + len);
-        g.fill();
-      }
-    }
-    grime(g, w, h, 71, 26);
-    g.restore();
+    grime(g, w, h, 91, 22);
   });
 
 /** Staff-room humour. Original drawings; only the jokes are borrowed from the internet at large. */

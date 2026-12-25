@@ -228,7 +228,7 @@ const scenarios = {
     await page.waitForTimeout(150);
     await shot(page, 'scare-jump');
     await page.waitForTimeout(1800);
-    assert(!(await sim(page, (g) => g.scares.host.phantom.root.visible)) && (await sim(page, (g) => g.sim.player.health)) === 3, 'the scare leaves no trace and does no damage');
+    assert(!(await sim(page, (g) => g.scares.host.doll.root.visible)) && (await sim(page, (g) => g.sim.player.health)) === 3, 'the scare leaves no trace and does no damage');
   },
 
   /** Render every cue offline and measure it: nothing silent, clipped or wildly unbalanced. */
@@ -239,7 +239,7 @@ const scenarios = {
       const set = { master: 0.8, music: 0.6, effects: 0.9 };
       const at = { x: 0, z: -3 };
       const cues = {
-        footstep: (a) => a.footstep(0.5), sprint: (a) => a.footstep(1), monsterStep: (a) => a.monsterStep(at, 0.7), growl: (a) => a.growl(at, false),
+        footstep: (a) => a.footstep(0.5), sprint: (a) => a.footstep(1), monsterStep: (a) => a.monsterStep(at, 0.7), stealthStep: (a) => a.monsterStep(at, 0.4, true), growl: (a) => a.growl(at, false),
         screech: (a) => a.growl(at, true), confused: (a) => a.confused(at), lunge: (a) => a.lunge(at), hit: (a) => a.hit(), squeak: (a) => a.squeak(at),
         slurp: (a) => a.slurp(), pickup: (a) => a.pickup('item'), denied: (a) => a.denied(), click: (a) => a.click(), vending: (a) => a.clank(at), locker: (a) => a.locker(),
         breaker: (a) => a.breaker(), lightsOn: (a) => a.lightsOn(), signal: (a) => a.signal(), exitOpen: (a) => a.exitOpen(), warning: (a) => a.warning(),
@@ -406,17 +406,18 @@ const scenarios = {
     await place(page, ...views.signal);
     await page.waitForTimeout(1500);
     await shot(page, 'room-signal-powered');
-    const pose = (x, state) => sim(page, (g, a) => {
-      const m = g.sim.monster;
-      m.pos = { x: a.x, z: 13 }; m.yaw = Math.PI / 2; m.state = a.state; m.speed = 0;
-    }, { x, state });
-    await place(page, { x: 14, z: 13 }, { x: 20, z: 13 });
-    await pose(20, 'PATROL');
-    await page.waitForTimeout(900);
-    await shot(page, 'monster-patrol');
-    await pose(17, 'CHASE');
-    await page.waitForTimeout(900);
-    await shot(page, 'monster-chase');
+    // The Stalker, front and side: standing, walking, running, reaching, stunned.
+    const pose = (x, yaw, state, speed, more = {}) => sim(page, (g, a) => {
+      Object.assign(g.sim.monster, { pos: { x: a.x, z: 13 }, yaw: a.yaw, state: a.state, speed: a.speed, windup: 0, stunned: 0, plungered: false, ...a.more });
+    }, { x, yaw, state, speed, more });
+    const front = Math.PI / 2;
+    await place(page, { x: 14, z: 13 }, { x: 20, y: 1.45, z: 13 });
+    for (const [name, ...p] of [['idle', 17.2, front, 'PATROL', 0], ['walk', 17.4, front - 0.9, 'PATROL', 1.7], ['run', 17.4, front - 0.9, 'CHASE', 4.4],
+      ['attack', 16.6, front - 0.3, 'CHASE', 0, { windup: 0.3 }], ['stunned', 17, front, 'CHASE', 0, { stunned: 3, plungered: true }]]) {
+      await pose(...p);
+      await page.waitForTimeout(1100);
+      await shot(page, `stalker-${name}`);
+    }
   },
 
   /** The bot plays whole rounds in the real client; then checks results, restart and leaks. */

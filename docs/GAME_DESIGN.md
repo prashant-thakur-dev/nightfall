@@ -38,6 +38,8 @@ Use a rough 70% horror / 30% comedy target as a creative guide, not a strict tim
 
 A private research site called **Morrowgate Sublevel 7** sent a distress signal, then went silent. Players arrive as a recovery team. The outer doors seal behind them. Emergency systems still function intermittently. The facility is full of industrial equipment, abandoned break rooms, research bays, storage rooms and inexplicable employee clutter.
 
+The hunter is the **Faceless Stalker**: about 2.7 m, long arms, no face, nearly silent on patrol and loud in a chase. The **Cursed Doll** appears only in scares and never does damage.
+
 The creature's origin should remain mysterious in the first version. Do not over-explain it through lengthy lore dumps. Environmental storytelling should reward curious players.
 
 ## 6. Core round loop

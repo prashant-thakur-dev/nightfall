@@ -2,70 +2,62 @@ import * as THREE from 'three';
 import { CAGES } from '../../../../shared/src/map';
 import type { BoxPuzzle } from '../../../../shared/src/puzzles';
 import type { Vec2 } from '../../../../shared/src/types';
-import { boxFaceTexture, phantomTexture, signTexture } from './textures';
+import bodyUrl from './art/doll-body.webp?url';
+import faceUrl from './art/doll-face.webp?url';
+import screamUrl from './art/doll-scream.webp?url';
+import { boxFaceTexture, signTexture } from './textures';
 
 const lambert = (color: number, emissive = 0) => new THREE.MeshLambertMaterial({ color, emissive });
 
-export interface Phantom {
+export interface Doll {
   root: THREE.Group;
-  /** Put the face at `y`, turned to `yaw`. `light` 0..1 brightness, `reach` 0..1 arms forward. */
-  pose(at: Vec2, y: number, yaw: number, light: number, reach: number): void;
+  /** Standing or running at `at`, always turned to the viewer. `sway` rolls her like a loose puppet. */
+  stand(at: Vec2, viewer: Vec2, light: number, sway: number, hop: number): void;
+  /** Her face, pinned in front of the camera. */
+  loom(at: Vec2, y: number, yaw: number, roll: number, screaming: boolean): void;
 }
 
-/** Not the creature. Pale, silent, and gone when you look twice. Faces -z. */
-export function createPhantom(): Phantom {
+/** Cut from the owner's concept sheet by scripts/doll-art.mjs. Loaded once, kept for the session. */
+const art: Partial<Record<'body' | 'face' | 'scream', THREE.Texture>> = {};
+const load = (key: 'body' | 'face' | 'scream', url: string) => {
+  const t = (art[key] ??= new THREE.TextureLoader().load(url));
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+};
+
+/** The Cursed Doll. 1.5 m, harmless, and always looking at you. */
+export function createDoll(): Doll {
   const root = new THREE.Group();
-  const geo = new THREE.PlaneGeometry(0.5, 0.66, 10, 12);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i) / 0.25;
-    const y = pos.getY(i) / 0.33;
-    pos.setZ(i, 0.13 * Math.sqrt(Math.max(0, 1 - 0.8 * x * x - 0.5 * y * y)));
+  const plane = (w: number, h: number, map: THREE.Texture) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.25, toneMapped: false }));
+    root.add(m);
+    return m;
+  };
+  const body = plane(1.55 * (230 / 494), 1.55, load('body', bodyUrl));
+  const face = plane(1.02 * (236 / 208), 1.02, load('face', faceUrl));
+  const scream = plane(1.02 * (236 / 208), 1.02, load('scream', screamUrl));
+  // Drawn over held items and through nearby furniture: there is no hiding from it.
+  for (const m of [face, scream]) {
+    m.material.depthTest = false;
+    m.material.fog = false;
+    m.renderOrder = 50;
   }
-  const skin = new THREE.MeshBasicMaterial({ map: phantomTexture(), transparent: true, alphaTest: 0.35 });
-  const face = new THREE.Mesh(geo, skin);
-  face.rotation.y = Math.PI;
-  const black = new THREE.MeshBasicMaterial({ color: 0x030304 });
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.27, 12, 10), black);
-  skull.scale.set(0.98, 1.3, 0.8);
-  skull.position.z = 0.16;
-  root.add(face, skull);
-  // Hair and a ragged gown
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 15) * Math.PI;
-    const strand = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.75 + (i % 3) * 0.16, 0.03), black);
-    strand.position.set(Math.cos(a) * 0.26, -0.24, 0.03 + Math.sin(a) * 0.24);
-    strand.rotation.z = Math.cos(a) * 0.1;
-    root.add(strand);
-  }
-  const gown = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.42, 1.5, 9), new THREE.MeshBasicMaterial({ color: 0x0b0b0d }));
-  gown.position.set(0, -1.12, 0.14);
-  root.add(gown);
-  const bone = new THREE.MeshBasicMaterial({ color: 0x8d877c });
-  const arms = [-1, 1].map((s) => {
-    const arm = new THREE.Group();
-    arm.position.set(s * 0.24, -0.5, 0.1);
-    const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 0.6, 6), bone);
-    limb.position.y = -0.3;
-    arm.add(limb);
-    for (let i = -2; i <= 2; i++) {
-      const finger = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.2, 5), bone);
-      finger.position.set(i * 0.024, -0.68, 0);
-      finger.rotation.set(Math.PI, 0, i * 0.12);
-      arm.add(finger);
-    }
-    root.add(arm);
-    return arm;
-  });
   root.visible = false;
+  const show = (which: THREE.Mesh) => {
+    for (const m of [body, face, scream]) m.visible = m === which;
+  };
   return {
     root,
-    pose(at, y, yaw, light, reach) {
+    stand(at, viewer, light, sway, hop) {
+      show(body);
+      root.position.set(at.x, 0.76 + hop, at.z);
+      root.rotation.set(0, Math.atan2(viewer.x - at.x, viewer.z - at.z), sway, 'YXZ');
+      body.material.color.setScalar(light);
+    },
+    loom(at, y, yaw, roll, screaming) {
+      show(screaming ? scream : face);
       root.position.set(at.x, y, at.z);
-      root.rotation.y = yaw;
-      skin.color.setScalar(light);
-      bone.color.setHex(0x8d877c).multiplyScalar(light);
-      for (const [i, a] of arms.entries()) a.rotation.set(reach * 2.5, 0, (i ? 1 : -1) * 0.25 * reach);
+      root.rotation.set(0, yaw, roll, 'YXZ');
     },
   };
 }

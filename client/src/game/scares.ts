@@ -2,7 +2,7 @@ import { hasLineOfSight, isClearWalk, type Box } from '../../../shared/src/colli
 import { LOCKERS } from '../../../shared/src/map';
 import type { Vec2 } from '../../../shared/src/types';
 import type { AudioManager } from './audio/AudioManager';
-import type { Phantom } from './world/horror';
+import type { Doll } from './world/horror';
 
 export interface ScareView {
   pos: Vec2;
@@ -16,7 +16,7 @@ export interface ScareView {
 }
 export interface ScareHost {
   audio: AudioManager;
-  phantom: Phantom;
+  doll: Doll;
   caption(text: string, at?: Vec2): void;
   /** Kill every light for a moment. */
   dim(seconds: number): void;
@@ -27,7 +27,7 @@ export interface ScareHost {
 export type ScareKind = 'jump' | 'watcher' | 'runner' | 'behind' | 'locker' | 'whisper' | 'lights';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
-const JUMP_TIME = 0.6;
+const JUMP_TIME = 0.75;
 /** She starts singing this many seconds before the face may appear. */
 const LEAD = 5;
 
@@ -62,7 +62,7 @@ export class Scares {
   }
 
   update(dt: number, v: ScareView): void {
-    const { phantom } = this.host;
+    const { doll } = this.host;
     this.sinceJump += dt;
     // Trails the view by about a second, so slow sideways looks count as much as fast ones.
     this.look += (v.yaw - this.look) * (1 - Math.exp(-0.8 * dt));
@@ -74,7 +74,7 @@ export class Scares {
       this.animate(dt, v);
       return;
     }
-    phantom.root.visible = false;
+    doll.root.visible = false;
     this.jumpIn -= dt;
     this.smallIn -= dt;
     const turned = v.yaw - this.look;
@@ -183,36 +183,38 @@ export class Scares {
 
   private vanish(): void {
     this.mode = null;
-    this.host.phantom.root.visible = false;
+    this.host.doll.root.visible = false;
   }
 
   private animate(dt: number, v: ScareView): void {
-    const { phantom } = this.host;
+    const { doll } = this.host;
     this.t += dt;
     const calm = this.host.calm();
-    phantom.root.visible = true;
+    doll.root.visible = true;
     if (this.mode === 'jump') {
       // Pinned to the view: there is no looking away in time.
-      const k = Math.min(1, this.t / 0.13);
-      const d = 1.15 - 0.58 * k;
-      const jitter = calm ? 0 : 0.022;
+      const k = Math.min(1, this.t / 0.16);
+      const d = 1.2 - 0.52 * k * k;
+      const jitter = calm ? 0 : 0.02;
       const x = v.pos.x - Math.sin(v.yaw) * d;
       const z = v.pos.z - Math.cos(v.yaw) * d;
-      phantom.pose({ x: x + rand(-jitter, jitter), z: z + rand(-jitter, jitter) }, v.eye - 0.02 + rand(-jitter, jitter), v.yaw + Math.PI, 1, 0.6 + 0.4 * k);
+      // A still, pretty face for a blink. Then the jaw drops.
+      doll.loom({ x: x + rand(-jitter, jitter), z: z + rand(-jitter, jitter) }, v.eye + 0.05 + rand(-jitter, jitter), v.yaw, rand(-jitter, jitter) * 4, this.t > 0.1);
       if (this.t > JUMP_TIME) {
         this.vanish();
         if (!calm) this.host.dim(0.55);
       }
       return;
     }
-    const face = (p: Vec2) => Math.atan2(-(v.pos.x - p.x), -(v.pos.z - p.z));
     if (this.mode === 'watcher') {
       const dx = this.from.x - v.pos.x;
       const dz = this.from.z - v.pos.z;
       const d = Math.hypot(dx, dz);
       const looking = (-Math.sin(v.yaw) * dx - Math.cos(v.yaw) * dz) / d > 0.86;
       if (looking) this.seen += dt;
-      phantom.pose(this.from, 1.85, face(this.from), 0.55, 0.2);
+      // Motionless, except when her head and shoulders snap to a new angle.
+      const snap = calm ? 0 : Math.sin(Math.floor(this.t * 3) * 12.9) * 0.09;
+      doll.stand(this.from, v.pos, 0.5, snap, 0);
       if (this.seen > 1.3 || d < 4 || this.t > 9) {
         this.vanish();
         if (this.seen > 0) {
@@ -224,7 +226,7 @@ export class Scares {
     }
     const k = this.t / 0.75;
     const at = { x: this.from.x + (this.to.x - this.from.x) * k, z: this.from.z + (this.to.z - this.from.z) * k };
-    phantom.pose(at, 1.6 + Math.abs(Math.sin(this.t * 28)) * 0.08, Math.atan2(-(this.to.x - at.x), -(this.to.z - at.z)) || 0, 0.5, 0.4);
+    doll.stand(at, v.pos, 0.5, Math.sin(this.t * 26) * 0.26, Math.abs(Math.sin(this.t * 26)) * 0.12);
     if (k >= 1) this.vanish();
   }
 }

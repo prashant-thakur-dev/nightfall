@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { PickupId } from '../../../../shared/src/types';
-import { badgeTexture, mapTexture } from './textures';
+import { mapTexture } from './textures';
 
 const mat = (color: number, extra: THREE.MeshLambertMaterialParameters = {}) =>
   new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra });
@@ -145,6 +145,8 @@ export function createFlashlight(): THREE.Group {
 
 export interface MonsterModel {
   root: THREE.Group;
+  /** World position of the head, for the camera when it has you. */
+  head(out: THREE.Vector3): THREE.Vector3;
   animate(dt: number, s: MonsterPose): void;
 }
 export interface MonsterPose {
@@ -155,126 +157,6 @@ export interface MonsterPose {
   awareness: number;
   stunned: boolean;
   plungered: boolean;
-}
-
-/** Original creature: 2.5 m of wrong proportions, still wearing a staff name badge. */
-export function createMonster(): MonsterModel {
-  const root = new THREE.Group();
-  const skin = mat(0x2b2a30);
-  const pale = mat(0xb9b2a2);
-  const body = new THREE.Group();
-  body.position.y = 1.25;
-  root.add(body);
-
-  const torso = mesh(new THREE.CylinderGeometry(0.27, 0.14, 0.85, 7), skin, 0, 0.42, 0);
-  torso.scale.z = 0.7;
-  body.add(torso, mesh(new THREE.SphereGeometry(0.17, 7, 5), skin, 0, 0, 0));
-  for (let i = 0; i < 4; i++) {
-    const rib = mesh(new THREE.TorusGeometry(0.21 - i * 0.02, 0.018, 4, 9, Math.PI), pale, 0, 0.66 - i * 0.12, -0.06);
-    rib.rotation.set(Math.PI / 2, 0, Math.PI);
-    rib.scale.z = 1;
-    body.add(rib);
-  }
-  const badge = mesh(new THREE.PlaneGeometry(0.2, 0.125), new THREE.MeshLambertMaterial({ map: badgeTexture() }), 0.09, 0.5, -0.255);
-  badge.rotation.set(0, Math.PI, 0.16);
-  body.add(badge);
-
-  const neck = new THREE.Group();
-  neck.position.set(0, 0.86, 0);
-  body.add(neck);
-  neck.add(mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.3, 6), skin, 0, 0.1, -0.02));
-  const head = new THREE.Group();
-  head.position.set(0, 0.34, -0.06);
-  neck.add(head);
-  const skull = mesh(new THREE.IcosahedronGeometry(0.19, 1), pale);
-  skull.scale.set(0.85, 1.3, 0.9);
-  const jaw = mesh(new THREE.BoxGeometry(0.17, 0.05, 0.13), pale, 0, -0.24, -0.06);
-  const mouth = mesh(new THREE.BoxGeometry(0.15, 0.09, 0.02), new THREE.MeshBasicMaterial({ color: 0x050304 }), 0, -0.16, -0.16);
-  head.add(skull, jaw, mouth);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffa640 });
-  const socket = new THREE.MeshBasicMaterial({ color: 0x050304 });
-  for (const s of [-1, 1]) {
-    head.add(mesh(new THREE.SphereGeometry(0.055, 7, 5), socket, s * 0.07, 0.03, -0.135));
-    head.add(mesh(new THREE.SphereGeometry(0.022, 6, 5), eyeMat, s * 0.07, 0.03, -0.185));
-  }
-
-  const plunger = createPlunger();
-  plunger.position.set(0, -0.02, -0.2);
-  plunger.rotation.x = -Math.PI / 2;
-  plunger.scale.setScalar(1.25);
-  plunger.visible = false;
-  head.add(plunger);
-  // Classic
-  const stars = new THREE.Group();
-  stars.position.y = 0.34;
-  const starMat = new THREE.MeshBasicMaterial({ color: 0xffd94a });
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    stars.add(mesh(new THREE.OctahedronGeometry(0.035), starMat, Math.cos(a) * 0.28, 0, Math.sin(a) * 0.28));
-  }
-  stars.traverse((o) => { o.castShadow = false; });
-  head.add(stars);
-
-  const limb = (len: number, r: number, x: number, y: number, parent: THREE.Object3D) => {
-    const upper = new THREE.Group();
-    upper.position.set(x, y, 0);
-    upper.add(mesh(new THREE.CylinderGeometry(r, r * 0.7, len, 5), skin, 0, -len / 2, 0));
-    const lower = new THREE.Group();
-    lower.position.y = -len;
-    lower.add(mesh(new THREE.CylinderGeometry(r * 0.75, r * 0.5, len, 5), skin, 0, -len / 2, 0));
-    upper.add(lower);
-    parent.add(upper);
-    return { upper, lower };
-  };
-  const legs = [-1, 1].map((s) => limb(0.63, 0.075, s * 0.12, 0, body));
-  const arms = [-1, 1].map((s) => {
-    const a = limb(0.62, 0.06, s * 0.31, 0.78, body);
-    for (let i = -1; i <= 1; i++) {
-      const claw = mesh(new THREE.ConeGeometry(0.02, 0.2, 4), pale, i * 0.035, -0.7, 0);
-      claw.rotation.x = Math.PI;
-      a.lower.add(claw);
-    }
-    return a;
-  });
-
-  let phase = 0;
-  let reach = 0;
-  let tilt = 0;
-  let daze = 0;
-  let time = 0;
-  const ease = (from: number, to: number, dt: number, rate: number) => from + (to - from) * (1 - Math.exp(-rate * dt));
-
-  return {
-    root,
-    animate(dt, s) {
-      time += dt;
-      phase += s.speed * dt * 2.1;
-      const swing = Math.min(0.75, s.speed * 0.26);
-      reach = ease(reach, s.windup ? 2.5 : s.chasing ? 1.45 : 0.12, dt, s.windup ? 14 : 6);
-      daze = ease(daze, s.stunned ? 1 : 0, dt, s.stunned ? 16 : 4);
-      stars.visible = s.stunned;
-      stars.rotation.y = time * 5;
-      plunger.visible = s.plungered;
-      plunger.rotation.z = Math.sin(time * 9) * 0.1 * daze;
-      tilt = ease(tilt, s.confused ? 0.85 : 0, dt, 5);
-      legs.forEach((l, i) => {
-        const a = Math.sin(phase + i * Math.PI);
-        l.upper.rotation.x = a * swing;
-        l.lower.rotation.x = -Math.max(0, -Math.cos(phase + i * Math.PI)) * swing * 1.3;
-      });
-      arms.forEach((a, i) => {
-        a.upper.rotation.x = reach * (1 - daze) + daze * (s.plungered ? 2.1 : -0.3) + Math.sin(phase + (i + 1) * Math.PI) * swing * 0.5;
-        a.upper.rotation.z = (i ? 1 : -1) * (0.13 + Math.sin(time * 1.3 + i) * 0.03);
-        a.lower.rotation.x = 0.25 + reach * 0.12;
-      });
-      body.position.y = 1.25 + Math.abs(Math.sin(phase)) * 0.05 + Math.sin(time * 1.4) * 0.012;
-      body.rotation.x = -(s.chasing ? 0.34 : 0.1) * (1 - daze) + daze * 0.3;
-      body.rotation.z = Math.sin(time * 3.1) * 0.14 * daze;
-      neck.rotation.x = (s.chasing ? 0.26 : 0.05) + daze * 0.2;
-      neck.rotation.z = Math.sin(time * 4.3) * 0.3 * daze;
-      head.rotation.z = tilt + (Math.sin(time * 7.3) > 0.985 ? 0.35 : 0);
-      jaw.position.y = -0.24 - (s.chasing ? 0.05 + Math.sin(time * 22) * 0.012 : 0);
-      eyeMat.color.setHex(s.chasing ? 0xff2413 : s.awareness > 0.3 ? 0xff7a20 : 0xffa640);
-    },
-  };
+  /** Holding the player: face to face. */
+  grabbing: boolean;
 }

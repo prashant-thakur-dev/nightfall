@@ -15,8 +15,9 @@ import { Minimap } from './minimap';
 import { Scares, type ScareView } from './scares';
 import type { HudStore, RoundResult, Threat, Toast } from './store';
 import { buildWorld, type WorldView } from './world/buildWorld';
-import { createLockbox, createPhantom, type BoxModel } from './world/horror';
-import { createFlashlight, createItem, createMonster, createPowerCell, type MonsterModel } from './world/models';
+import { createDoll, createLockbox, type BoxModel } from './world/horror';
+import { createFlashlight, createItem, createPowerCell, type MonsterModel } from './world/models';
+import { createStalker } from './world/stalker';
 import { MEME_COUNT, haloTexture, memeTexture, noteTexture } from './world/textures';
 
 const STEP = 1 / 60;
@@ -190,7 +191,7 @@ export class Game {
     this.spot.castShadow = !this.settings.lowQuality;
     this.scene.add(this.spot, this.spot.target);
 
-    this.monster = createMonster();
+    this.monster = createStalker();
     this.scene.add(this.monster.root);
 
     const halo = haloTexture();
@@ -259,7 +260,7 @@ export class Game {
     this.remember();
   }
 
-  /** Locked boxes, code notes, posters and the thing that is not Kevin. */
+  /** Locked boxes, code notes, posters and the doll. */
   private dressRound(): void {
     const { sim } = this;
     this.lockBoxes = sim.lockBoxes.map((b) => {
@@ -284,10 +285,10 @@ export class Game {
     const memes = shuffled(Array.from({ length: MEME_COUNT }, (_, i) => i), createRng(sim.seed));
     sim.posters.forEach((s, i) => hang(s, 0.8, 1, memeTexture(memes[i]), 0x14120f, (i % 3 - 1) * 0.03));
 
-    const phantom = createPhantom();
-    this.scene.add(phantom.root);
+    const doll = createDoll();
+    this.scene.add(doll.root);
     this.scares = new Scares({
-      audio: this.audio, phantom,
+      audio: this.audio, doll,
       caption: (text, at) => this.caption(text, at),
       dim: (s) => { this.dimFor = Math.max(this.dimFor, s); },
       shake: (n) => { if (!this.settings.reducedMotion) this.shake = Math.max(this.shake, n); },
@@ -474,12 +475,14 @@ export class Game {
         if (e.who === 'player') {
           audio.footstep(e.loud);
         } else {
-          audio.monsterStep(e, e.loud);
+          // Bare feet: close to silent on patrol. The lights, the dread and your heartbeat give it away.
+          const stealthy = sim.monster.state === 'PATROL' || sim.monster.state === 'COOLDOWN';
+          audio.monsterStep(e, e.loud, stealthy);
           const d = Math.hypot(e.x - sim.player.pos.x, e.z - sim.player.pos.z);
-          if (d < 7 && !this.settings.reducedMotion) this.shake = Math.max(this.shake, (1 - d / 7) * 0.35);
+          if (d < 7 && !stealthy && !this.settings.reducedMotion) this.shake = Math.max(this.shake, (1 - d / 7) * 0.35);
           if (d < 14 && this.clock - this.lastStepCaption > 3) {
             this.lastStepCaption = this.clock;
-            this.caption('Heavy footsteps', e);
+            this.caption(stealthy ? 'Soft, bare footsteps' : 'Footsteps, fast and heavy', e);
           }
         }
         break;
@@ -736,7 +739,7 @@ export class Game {
       cam.rotation.set(0.03, 0.36 + Math.sin(t * 0.8) * 0.03, 0, 'YXZ');
       this.monster.root.position.set(24.7, 0, 17.6);
       this.monster.root.rotation.y = Math.PI + 0.1;
-      this.monster.animate(dt, { speed: 0, chasing: false, confused: false, windup: false, awareness: 0, stunned: false, plungered: false });
+      this.monster.animate(dt, { speed: 0, chasing: false, confused: false, windup: false, awareness: 0, stunned: false, plungered: false, grabbing: false });
     } else {
       this.eye = ease(this.eye, p.crouching && p.locker === null ? PLAYER.eyeCrouched : PLAYER.eye, dt, 11);
       const speed = Math.hypot(p.pos.x - this.prev.x, p.pos.z - this.prev.z) / STEP;
@@ -758,17 +761,18 @@ export class Game {
         awareness: sim.monster.staring > 0 ? 1 : sim.monster.awareness,
         stunned: sim.monster.stunned > 0.4,
         plungered: sim.monster.plungered,
+        grabbing: grabbed,
       });
       this.plungerWorn = sim.monster.plungered;
       if (grabbed) {
-        // Last thing you see: its face, and the name badge.
+        // Last thing you see: where its face should be, and the name badge.
         const dx = px - mx;
         const dz = pz - mz;
         const d = Math.max(0.01, Math.hypot(dx, dz));
         const reach = 1.35 - Math.min(0.3, sim.taken === null ? 0 : (CAPTURE.face + CAPTURE.dark - sim.taken) * 0.6);
         this.monster.root.position.set(px - (dx / d) * reach, 0, pz - (dz / d) * reach);
         this.monster.root.rotation.y = Math.atan2(-dx, -dz);
-        cam.lookAt(this.lookAt.set(px - (dx / d) * reach, 2.28, pz - (dz / d) * reach));
+        cam.lookAt(this.monster.head(this.lookAt));
       }
     }
 
@@ -884,7 +888,7 @@ export class Game {
     const d = Math.hypot(monster.pos.x - p.pos.x, monster.pos.z - p.pos.z);
     if (level && d < 6 && !this.settings.reducedMotion && Math.sin(this.clock * 31) * Math.sin(this.clock * 13) > 0.6) level *= 0.4;
     // Point blank, full power would bleach its face to a blank.
-    if (this.sim.taken !== null || this.sim.outcome === 'caught') level *= 0.22;
+    if (this.sim.taken !== null || this.sim.outcome === 'caught') level *= 0.1;
     this.spot.intensity = level;
     this.spot.position.copy(cam.position);
     this.spot.position.y -= 0.12;

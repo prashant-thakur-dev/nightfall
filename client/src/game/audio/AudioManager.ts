@@ -587,7 +587,13 @@ export class AudioManager {
     this.burst({ filter: 'lowpass', from: 1500 * p, to: 280, dur: 0.07, gain: g, wet: 0.22 });
     this.burst({ filter: 'bandpass', from: 2700 * p, q: 1.2, dur: 0.05, gain: g * 0.3, delay: 0.055, wet: 0.2 });
   }
-  monsterStep(at: Spatial, loud: number): void {
+  monsterStep(at: Spatial, loud: number, stealthy = false): void {
+    if (stealthy) {
+      // Skin peeling off cold tile
+      this.burst({ filter: 'lowpass', from: 520, to: 160, dur: 0.1, gain: 0.7, at, wet: 0.4 });
+      this.burst({ filter: 'bandpass', from: 1500, to: 2300, q: 2, dur: 0.07, gain: 0.22, attack: 0.04, delay: 0.16, at, wet: 0.4 });
+      return;
+    }
     const g = 1.1 + loud * 0.8;
     this.tone({ from: 105, to: 42, dur: 0.3, gain: g, at, wet: 0.45 });
     this.burst({ filter: 'lowpass', from: 700, to: 130, dur: 0.16, gain: g * 0.8, at, wet: 0.45 });

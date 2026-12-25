@@ -29,3 +29,10 @@
 ## Sound
 - The owner asked for a singing girl and loud screams and linked YouTube videos. Those carry no clear reuse licence and this repo is public, so CC0 recordings from freesound.org are used instead (`CREDITS.md`). Check the licence on each sound's own page before adding more.
 - The girl starts singing about 5 s before the big jump scare can fire, then is cut off by the scream.
+
+## Characters (owner's concept sheet, 2026-12-25)
+- The owner chose the Cursed Doll for jump scares and the Faceless Stalker as the main villain. Shadow Demon and The Experiment are on the sheet but were not requested.
+- The doll is the sheet's own artwork on flat planes, cut out by `scripts/doll-art.mjs <sheet.png>`. The open-jaw face is a warp made by that script. She is client-only and harmless.
+- The Stalker is modelled in code so it can walk, run, reach and crouch. Shadows are painted in with vertex colours, which costs no extra lights.
+- "Silent movement": its patrol steps are almost inaudible and uncaptioned beyond 7 m. Failing lights, the direction arc, dread and heartbeat are the warning. Chase stays loud so it is fair.
+- Standing height is about 2.7 m but door lintels are at 2.45 m, so it leans when moving.
