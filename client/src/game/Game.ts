@@ -632,6 +632,7 @@ export class Game {
         this.lineAt++;
         audio.growl(m, true);
         audio.dragged();
+        if (this.settings.jumpScares) audio.scream();
         this.caption('You are dragged across the floor', undefined, 3.5);
         break;
       case 'caged': {
@@ -641,6 +642,7 @@ export class Game {
         this.input.pitch = 0.12;
         this.remember();
         audio.growl(sim.monster.pos, false);
+        if (this.settings.jumpScares) audio.sing({ x: cage.x - (cage.out.x - cage.x) * 1.5, z: cage.z - (cage.out.z - cage.z) * 1.5 }, 10);
         this.caption('Slow breathing. It is watching you wake', sim.monster.pos, 3);
         this.toast('warn', sim.player.health === 1 ? 'Last chance' : 'Kevin locked you up', sim.player.health === 1 ? 'If he catches you again, he keeps you.' : 'He leaves when he gets bored. Pick the lock.', 6);
         break;

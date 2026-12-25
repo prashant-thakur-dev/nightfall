@@ -27,6 +27,16 @@ async function enter(page, url = DEV) {
   await page.getByRole('button', { name: 'Enter the facility' }).click();
   await page.waitForFunction(() => document.pointerLockElement !== null, null, { timeout: 10000 });
 }
+/** Count recordings the browser really decodes, from files or embedded data. */
+const countVoices = (page) => page.addInitScript(() => {
+  window.voices = 0;
+  const decode = BaseAudioContext.prototype.decodeAudioData;
+  BaseAudioContext.prototype.decodeAudioData = async function (...a) {
+    const b = await decode.apply(this, a);
+    window.voices++;
+    return b;
+  };
+});
 /** Keep the creature out of tests that are not about it. */
 const calm = (page) => sim(page, (g) => { g.sim.monster.update = () => {}; g.sim.monster.pos = { x: 47, z: 3 }; });
 /** Put the player somewhere, facing a point. */
@@ -235,13 +245,17 @@ const scenarios = {
         breaker: (a) => a.breaker(), lightsOn: (a) => a.lightsOn(), signal: (a) => a.signal(), exitOpen: (a) => a.exitOpen(), warning: (a) => a.warning(),
         bat: (a) => a.batHit(at), plunger: (a) => a.plungerHit(at), staple: (a) => a.staple(), win: (a) => a.end(true), lose: (a) => a.end(false), stinger: (a) => a.stinger(), whisper: (a) => a.whisper(at), runUp: (a) => a.runUp({ x: 0, z: 0 }, 0),
         scurry: (a) => a.scurry(at, { x: 4, z: -3 }), powerDip: (a) => a.powerDip(), dragged: (a) => a.dragged(), rattle: (a) => a.rattle(), cageOpen: (a) => a.cageOpen(),
-        pad: (a) => a.pad(1), tick: (a) => a.tick(), clunk: (a) => a.clunk(), wrong: (a) => a.wrong(), step: (a) => a.step(), boxOpen: (a) => a.boxOpen(at), boxBeep: (a) => a.boxBeep(at), boom: (a) => a.boom(), ambience: null,
+        pad: (a) => a.pad(1), tick: (a) => a.tick(), clunk: (a) => a.clunk(), wrong: (a) => a.wrong(), step: (a) => a.step(), boxOpen: (a) => a.boxOpen(at), boxBeep: (a) => a.boxBeep(at), boom: (a) => a.boom(),
+        'song-rosie': (a) => a.play('song-rosie', { gain: 0.5, at, wet: 0.75 }), 'song-ghost': (a) => a.play('song-ghost', { gain: 0.5, at, wet: 0.75 }),
+        giggle: (a) => a.play('giggle', { gain: 0.5, at }), laugh: (a) => a.play('laugh', { gain: 0.5, at }), 'girl-ghost': (a) => a.play('girl-ghost', { gain: 0.45, at }), 'whisper-child': (a) => a.play('whisper-child', { gain: 0.45, at }),
+        ...Object.fromEntries(['scream-jump', 'scream-woman', 'scream-raw', 'scream-girl'].map((n) => [n, (a) => { a.lastPick = {}; a.pick = () => n; a.stinger(); }])), ambience: null,
       };
       const out = [];
       for (const [name, play] of Object.entries(cues)) {
         const ctx = new OfflineAudioContext(2, 24000 * 3, 24000);
         const a = new AudioManager(set);
         a.attach(ctx, play === null);
+        if (/^(song|scream|giggle|laugh|whisper-|girl)/.test(name)) await a.loadSamples();
         play?.(a);
         const buf = await ctx.startRendering();
         const d = buf.getChannelData(0);
@@ -474,21 +488,25 @@ const scenarios = {
 
   /** The double-click demo file, opened from disk with no server. */
   async demo(page) {
+    await countVoices(page);
     await enter(page, pathToFileURL('NIGHTFALL-demo.html').href);
     await page.keyboard.down('KeyW');
     await page.waitForTimeout(1200);
     await page.keyboard.up('KeyW');
     await shot(page, 'demo');
+    await page.waitForFunction(() => window.voices === 10, null, { timeout: 15000 });
     assert(await page.getByText('Find 3 power cells').isVisible(), 'HUD is visible');
   },
 
   /** The production bundle boots, plays and ships no test hooks. */
   async prod(page) {
+    await countVoices(page);
     await enter(page, PROD);
     await page.keyboard.down('KeyW');
     await page.waitForTimeout(1500);
     await page.keyboard.up('KeyW');
     await shot(page, 'prod');
+    await page.waitForFunction(() => window.voices === 10, null, { timeout: 15000 });
     assert((await page.evaluate(() => typeof window.__nightfall)) === 'undefined', 'no test hooks in production');
     assert(await page.getByText('Find 3 power cells').isVisible(), 'HUD is visible');
   },

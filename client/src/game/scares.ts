@@ -28,6 +28,8 @@ export type ScareKind = 'jump' | 'watcher' | 'runner' | 'behind' | 'locker' | 'w
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const JUMP_TIME = 0.6;
+/** She starts singing this many seconds before the face may appear. */
+const LEAD = 5;
 
 /**
  * Paces frights that are pure theatre: they never damage, block or slow the player, and they stop
@@ -43,6 +45,7 @@ export class Scares {
   private mode: 'jump' | 'watcher' | 'runner' | null = null;
   private t = 0;
   private seen = 0;
+  private sang = false;
   private from: Vec2 = { x: 0, z: 0 };
   private to: Vec2 = { x: 0, z: 0 };
 
@@ -55,7 +58,7 @@ export class Scares {
 
   /** A new room or a freshly opened box: a good moment for something to be standing there. */
   tempt(chance: number): void {
-    if (this.sinceJump > 32 && Math.random() < chance) this.jumpIn = Math.min(this.jumpIn, 0);
+    if (this.sinceJump > 32 && Math.random() < chance) this.jumpIn = Math.min(this.jumpIn, LEAD);
   }
 
   update(dt: number, v: ScareView): void {
@@ -75,11 +78,22 @@ export class Scares {
     this.jumpIn -= dt;
     this.smallIn -= dt;
     const turned = v.yaw - this.look;
+    if (this.jumpIn <= LEAD && !this.sang) {
+      this.sang = true;
+      this.sing(v);
+    }
     if (this.jumpIn <= 0 && !v.busy && Math.abs(turned) > 0.4 && this.jump(v, Math.sign(turned))) return;
     if (this.smallIn > 0) return;
     this.smallIn = rand(16, 34);
     const options: ScareKind[] = v.busy ? ['behind', 'whisper', 'locker'] : ['watcher', 'watcher', 'runner', 'runner', 'behind', 'locker', 'whisper', 'lights'];
     if (!this.trigger(options[Math.floor(Math.random() * options.length)], v)) this.trigger('whisper', v);
+  }
+
+  /** From somewhere off to one side: an invitation to turn and look. */
+  private sing(v: ScareView): void {
+    const a = v.yaw + (Math.random() < 0.5 ? 1 : -1) * rand(1.2, 2.2);
+    const at = { x: v.pos.x - Math.sin(a) * 4, z: v.pos.z - Math.cos(a) * 4 };
+    if (this.host.audio.sing(at)) this.host.caption('A little girl is singing', at);
   }
 
   trigger(kind: ScareKind, v: ScareView): boolean {
@@ -93,6 +107,7 @@ export class Scares {
           const p = this.point(v, i % 2 ? rand(-1.3, 1.3) : rand(-0.12, 0.12), rand(5.5, 12));
           if (!p) continue;
           this.show('watcher', p, p);
+          audio.sing(p, 7);
           return true;
         }
         return false;
@@ -107,6 +122,7 @@ export class Scares {
           if (!a || !b) continue;
           this.show('runner', a, b);
           audio.scurry(a, b);
+          audio.giggle(b);
           this.host.caption('Something runs past', b);
           return true;
         }
@@ -129,7 +145,7 @@ export class Scares {
       case 'lights':
         this.host.dim(1.7);
         audio.powerDip();
-        audio.whisper(back);
+        if (!audio.sing(back, 6)) audio.whisper(back);
         this.host.caption('The lights die. Something breathes');
         break;
     }
@@ -158,6 +174,7 @@ export class Scares {
     this.jumpIn = rand(50, 95);
     this.smallIn = Math.max(this.smallIn, 14);
     this.sinceJump = 0;
+    this.sang = false;
     this.host.audio.stinger();
     this.host.shake(1);
     this.host.caption('A SCREAM, in your face');

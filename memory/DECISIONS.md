@@ -25,3 +25,7 @@
 ## Testing notes
 - `window.__nightfall` (dev builds only) exposes the game and an autopilot.
 - If the bot times out in simulated rounds, look for unreachable goals before touching thresholds. That is how the safe spot was found.
+
+## Sound
+- The owner asked for a singing girl and loud screams and linked YouTube videos. Those carry no clear reuse licence and this repo is public, so CC0 recordings from freesound.org are used instead (`CREDITS.md`). Check the licence on each sound's own page before adding more.
+- The girl starts singing about 5 s before the big jump scare can fire, then is cut off by the scream.

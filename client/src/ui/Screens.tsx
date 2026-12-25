@@ -107,6 +107,7 @@ export function SettingsPanel({ value, onChange, onClose }: { value: Settings; o
       {toggle('captions', 'Sound captions', 'Describes important sounds and where they came from')}
       {toggle('reducedMotion', 'Reduced motion and flashing', 'No camera shake, head bob or flickering lights')}
       {toggle('lowQuality', 'Performance mode', 'Lower resolution, no shadows')}
+      <p className="record">Voices from freesound.org (CC0): RaspberryTickle, mvVoiceActing, AdriMB86, DRFX, thetwiggydancer, Breviceps, nick121087, tomattka, claracarpintero.</p>
     </Panel>
   );
 }

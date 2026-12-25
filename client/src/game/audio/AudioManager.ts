@@ -1,5 +1,11 @@
 import type { Settings } from '../../app/settings';
 
+/** Recorded voices, all CC0. Sources are listed in CREDITS.md. */
+const SAMPLE_URLS = import.meta.glob<string>('./samples/*.mp3', { eager: true, query: '?url', import: 'default' });
+const SCREAMS = ['scream-jump', 'scream-woman', 'scream-raw', 'scream-girl'];
+const SONGS = ['song-rosie', 'song-ghost'];
+const WHISPERS = ['girl-ghost', 'whisper-child'];
+
 interface Spatial {
   x: number;
   z: number;
@@ -12,6 +18,8 @@ interface Shape {
   at?: Spatial;
   /** 0..1 sent to the reverb. */
   wet?: number;
+  /** The source already has its own fade in and out. */
+  flat?: boolean;
 }
 interface ToneOpts extends Shape {
   type?: OscillatorType;
@@ -40,7 +48,7 @@ export interface Danger {
 const vary = (amount: number) => 1 + (Math.random() * 2 - 1) * amount;
 
 /**
- * Everything is synthesised: no sample files, no licences to track.
+ * Everything is synthesised except the ghost girl's voice and the screams, which are CC0 recordings.
  * Each cue is layered (body, texture, tail), placed in the world, muffled by walls and
  * fed to a shared concrete-corridor reverb. One-shot nodes free themselves when they stop.
  */
@@ -66,6 +74,9 @@ export class AudioManager {
   private beatAt = 0;
   private beat = 0;
   private foot = 1;
+  private samples = new Map<string, { buffer: AudioBuffer; level: number }>();
+  private lastPick: Record<string, string> = {};
+  private singing: { src: AudioBufferSourceNode; fade: GainNode; until: number } | null = null;
 
   constructor(private settings: Settings) {}
 
@@ -76,7 +87,10 @@ export class AudioManager {
   /** Must be called from a user gesture. Safe to call repeatedly. */
   unlock(): void {
     if (this.ctx) void this.live?.resume();
-    else this.attach(new AudioContext());
+    else {
+      this.attach(new AudioContext());
+      void this.loadSamples();
+    }
   }
 
   /** Build the mixer on a context. Tests pass an OfflineAudioContext to measure cues. */
@@ -88,7 +102,18 @@ export class AudioManager {
     limiter.ratio.value = 8;
     limiter.attack.value = 0.002;
     limiter.release.value = 0.18;
-    limiter.connect(ctx.destination);
+    // Safety ceiling: untouched up to 0.8, then rounded off below full scale. Screams never crackle.
+    const ceiling = ctx.createWaveShaper();
+    const curve = new Float32Array(2049);
+    for (let i = 0; i < curve.length; i++) {
+      const x = (i - 1024) / 512;
+      const a = Math.abs(x);
+      curve[i] = Math.sign(x) * (a <= 0.8 ? a : 0.8 + 0.17 * Math.tanh((a - 0.8) / 0.17));
+    }
+    ceiling.curve = curve;
+    const into = ctx.createGain();
+    into.gain.value = 0.5;
+    limiter.connect(into).connect(ceiling).connect(ctx.destination);
     this.master = ctx.createGain();
     this.master.connect(limiter);
     this.music = ctx.createGain();
@@ -124,6 +149,84 @@ export class AudioManager {
 
     this.apply(this.settings);
     if (ambience) this.startAmbience(ctx);
+  }
+
+  /** Fetch and decode the recordings. Until then, or if one fails, the synthesised cues play alone. */
+  async loadSamples(): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    await Promise.all(Object.entries(SAMPLE_URLS).map(async ([path, url]) => {
+      try {
+        const buffer = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+        // Recordings come at very different levels: note the loudest tenth of a second.
+        const d = buffer.getChannelData(0);
+        const n = Math.floor(buffer.sampleRate / 10);
+        let level = 0.001;
+        for (let i = 0; i + n <= d.length; i += n) {
+          let sum = 0;
+          for (let k = i; k < i + n; k++) sum += d[k] * d[k];
+          level = Math.max(level, Math.sqrt(sum / n));
+        }
+        this.samples.set(path.slice(path.lastIndexOf('/') + 1, -4), { buffer, level });
+      } catch (e) {
+        console.info(`Voice ${path} is unavailable`, e);
+      }
+    }));
+  }
+
+  /** Play a recording at a target loudness. Returns null when it has not loaded. */
+  play(name: string, o: { gain: number; at?: Spatial; wet?: number; delay?: number; rate?: number; max?: number; attack?: number }): { src: AudioBufferSourceNode; fade: GainNode; dur: number } | null {
+    const s = this.samples.get(name);
+    const ctx = this.ctx;
+    if (!s || !ctx) return null;
+    const t = ctx.currentTime + (o.delay ?? 0);
+    const rate = o.rate ?? 1;
+    const dur = Math.min(o.max ?? 99, s.buffer.duration / rate);
+    const src = ctx.createBufferSource();
+    src.buffer = s.buffer;
+    src.playbackRate.value = rate;
+    const fade = ctx.createGain();
+    const loud = o.gain / s.level;
+    const attack = o.attack ?? 0.003;
+    fade.gain.setValueAtTime(0, t);
+    fade.gain.linearRampToValueAtTime(loud, t + attack);
+    fade.gain.setValueAtTime(loud, Math.max(t + attack, t + dur - Math.min(1.2, dur * 0.3)));
+    fade.gain.linearRampToValueAtTime(0, t + dur);
+    src.connect(fade);
+    this.route(fade, t, { dur, gain: 1, at: o.at, wet: o.wet, flat: true });
+    src.start(t);
+    src.stop(t + dur + 0.02);
+    return { src, fade, dur };
+  }
+
+  private pick(group: string, names: readonly string[]): string {
+    const options = names.filter((n) => n !== this.lastPick[group]);
+    return (this.lastPick[group] = options[Math.floor(Math.random() * options.length)]);
+  }
+
+  /** The girl. One voice at a time; `hush` cuts her off. */
+  sing(at: Spatial, seconds = 9): boolean {
+    const now = this.ctx?.currentTime ?? 0;
+    if (this.singing && this.singing.until > now) return false;
+    const v = this.play(this.pick('song', SONGS), { gain: 0.5, at, wet: 0.75, max: seconds, attack: 0.5, rate: 0.9 });
+    if (!v) return false;
+    this.singing = { src: v.src, fade: v.fade, until: now + v.dur };
+    return true;
+  }
+  hush(): void {
+    if (!this.singing || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.singing.fade.gain.cancelScheduledValues(t);
+    this.singing.fade.gain.setTargetAtTime(0, t, 0.03);
+    this.singing = null;
+  }
+  giggle(at: Spatial): void {
+    this.play(this.pick('giggle', ['giggle', 'laugh']), { gain: 0.5, at, wet: 0.7, max: 4 });
+  }
+  /** A real scream, close and dry. */
+  scream(): void {
+    this.hush();
+    this.play(this.pick('scream', SCREAMS), { gain: 0.85, wet: 0.3, max: 2.4, rate: vary(0.05) });
   }
 
   private noise(ctx: BaseAudioContext, kind: 0 | 1): AudioBuffer {
@@ -265,6 +368,7 @@ export class AudioManager {
     this.dread.gain.setTargetAtTime(danger.chase ? 0 : danger.near ** 1.5 * 0.9, t, 0.5);
     this.hum.gain.setTargetAtTime((danger.powered ? 0.018 : 0) + (danger.lights ? 0.014 : 0), t, 0.5);
 
+    if (danger.chase) this.hush();
     if (danger.chase) this.drums(t);
     else this.beatAt = 0;
 
@@ -336,7 +440,7 @@ export class AudioManager {
     const attack = Math.min(o.attack ?? 0.004, o.dur * 0.8);
     env.gain.setValueAtTime(0.0001, start);
     env.gain.linearRampToValueAtTime(o.gain, start + attack);
-    env.gain.exponentialRampToValueAtTime(0.0001, start + o.dur);
+    if (!o.flat) env.gain.exponentialRampToValueAtTime(0.0001, start + o.dur);
     src.connect(env);
     let dry: AudioNode = env;
     let wet = o.wet ?? 0.25;
@@ -643,6 +747,7 @@ export class AudioManager {
 
   /** The big one: silence to everything at once. */
   stinger(): void {
+    this.scream();
     for (const [i, f] of [1180, 1251, 1667, 1766, 2490].entries()) {
       this.tone({ type: 'sawtooth', from: f * 0.7, to: f * vary(0.06), dur: 1.1, gain: 0.34, attack: 0.012, soft: 5200, vibrato: { rate: 13 + i * 3, depth: 70 }, wet: 0.5 });
     }
@@ -659,6 +764,7 @@ export class AudioManager {
   }
   /** Breath shaped into almost-words. */
   whisper(at: Spatial): void {
+    if (Math.random() < 0.5 && this.play(this.pick('whisper', WHISPERS), { gain: 0.45, at, wet: 0.6, max: 6 })) return;
     let delay = 0;
     for (let i = 0; i < 7; i++) {
       const dur = 0.13 + Math.random() * 0.2;
