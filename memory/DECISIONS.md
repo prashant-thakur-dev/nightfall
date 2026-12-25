@@ -4,6 +4,7 @@
 - 8 threads, Intel UHD plus GTX 1650. Heavy parallel testing drove the CPU to 100% and made the mouse lag. Run **one** test browser at a time, keep Vitest at 2 workers, and stop dev and preview servers when finished.
 - Chrome picks the Intel GPU by default. `--force_high_performance_gpu` selects the NVIDIA one; tests and `PLAY-DEMO.bat` pass it.
 - Git was set up on 2026-12-25, branch `main`. The repository is public: commits must use the no-reply identity already set in this repo's local git config, never a personal email. The owner prefers playing online to running anything locally.
+- Commit messages carry no AI co-author lines (owner preference, 2026-12-25).
 
 ## Design choices
 - Rules live only in `shared/src` with a fixed 1/60 s step and a seeded RNG. The client never decides outcomes.
