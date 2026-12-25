@@ -10,6 +10,6 @@ html = html.replace(/<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>/, (
 });
 html = html.replace(/<link rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/, (_, href) => `<style>${asset(href)}</style>`);
 html = html.replace('</body>', () => `<script type="module">${script}</script></body>`);
-if (!script || /(src|href)="\/?assets/.test(html)) throw new Error('Some build assets were not inlined');
+if (!script || /(src|href)="[./]*assets/.test(html)) throw new Error('Some build assets were not inlined');
 writeFileSync('NIGHTFALL-demo.html', html);
 console.log(`NIGHTFALL-demo.html ${(html.length / 1024).toFixed(0)} KB`);
