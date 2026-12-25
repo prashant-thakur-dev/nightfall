@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { INTERACT } from '../shared/src/config';
 import { dist, hasLineOfSight, isClearWalk, resolveCircle } from '../shared/src/collision';
 import {
-  BREAKER_POS, COLS, COMPONENT_SPOTS, CONSOLE_POS, DUCK_FIXED, GAGS, ITEM_SPOTS, LOCKERS, MAP_ROWS, NOODLES_FIXED,
-  PATROL_POINTS, PLAYER_SPAWN, SHUTTERS, STATIC_BOXES, cellCenter, exitDoorBox, shutterBox,
+  BREAKER_POS, COLS, CONSOLE_POS, FUSEBOX_POS, GAGS, LOCKERS, MAP_ROWS, PATROL_POINTS, PLAYER_SPAWN, SHUTTERS, SPOTS, STATIC_BOXES, cellCenter, exitDoorBox, shutterBox,
 } from '../shared/src/map';
 import { NavGrid } from '../shared/src/nav';
 
@@ -19,8 +18,7 @@ describe('map', () => {
     const nav = new NavGrid({ allowAirlock: true, blocked: [SHUTTERS[closed]] });
     const boxes = [...STATIC_BOXES, shutterBox(closed)];
     const points = [
-      ...COMPONENT_SPOTS, ...ITEM_SPOTS, ...GAGS, ...LOCKERS, ...PATROL_POINTS,
-      DUCK_FIXED, NOODLES_FIXED, BREAKER_POS, CONSOLE_POS, cellCenter(16, 21),
+      ...SPOTS, ...GAGS, ...LOCKERS, ...PATROL_POINTS, FUSEBOX_POS, BREAKER_POS, CONSOLE_POS, cellCenter(16, 21),
     ];
     for (const p of points) {
       const path = nav.findPath(PLAYER_SPAWN, p, boxes, 0.35);

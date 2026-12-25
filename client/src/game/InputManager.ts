@@ -1,8 +1,10 @@
+import type { Inventory } from '../../../shared/src/items';
 import type { PlayerInput } from '../../../shared/src/types';
 
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight',
-  'KeyC', 'KeyE', 'KeyF', 'KeyQ', 'Digit1', 'Digit2',
+  'KeyC', 'KeyE', 'KeyF', 'KeyQ', 'KeyM',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5',
 ]);
 
 /** Keyboard, mouse and pointer lock, reduced to PlayerInput. */
@@ -12,6 +14,7 @@ export class InputManager {
   sensitivity = 1;
   onLockChange: (locked: boolean) => void = () => {};
   onLockError: () => void = () => {};
+  onMapKey: () => void = () => {};
 
   private readonly keys = new Set<string>();
   private readonly abort = new AbortController();
@@ -20,6 +23,7 @@ export class InputManager {
   private use = false;
   private flashlight = false;
   private slot: number | null = null;
+  private wheel = 0;
 
   constructor(private readonly element: HTMLElement) {
     const opts = { signal: this.abort.signal };
@@ -28,8 +32,8 @@ export class InputManager {
     window.addEventListener('blur', () => this.releaseAll(), opts);
     document.addEventListener('mousemove', this.mouseMove, opts);
     document.addEventListener('mousedown', this.mouseDown, opts);
-    document.addEventListener('wheel', () => {
-      if (this.locked) this.slot = -1;
+    document.addEventListener('wheel', (e) => {
+      if (this.locked && e.deltaY) this.wheel = Math.sign(e.deltaY);
     }, { ...opts, passive: true });
     document.addEventListener('pointerlockchange', () => {
       if (!this.locked) this.releaseAll();
@@ -68,6 +72,7 @@ export class InputManager {
     this.keys.clear();
     this.interact = this.use = this.flashlight = false;
     this.slot = null;
+    this.wheel = 0;
   }
 
   private keyDown = (e: KeyboardEvent): void => {
@@ -79,8 +84,8 @@ export class InputManager {
     else if (e.code === 'KeyF') this.flashlight = true;
     else if (e.code === 'KeyQ') this.use = true;
     else if (e.code === 'KeyC') this.crouch = !this.crouch;
-    else if (e.code === 'Digit1') this.slot = 0;
-    else if (e.code === 'Digit2') this.slot = 1;
+    else if (e.code === 'KeyM') this.onMapKey();
+    else if (e.code.startsWith('Digit')) this.slot = Number(e.code[5]) - 1;
   };
 
   private mouseMove = (e: MouseEvent): void => {
@@ -97,7 +102,18 @@ export class InputManager {
   };
 
   /** Snapshot for one simulation step. Edges are consumed. */
-  sample(activeSlot: number): PlayerInput {
+  sample(inventory: Inventory): PlayerInput {
+    if (this.wheel) {
+      // Step to the next slot that holds something.
+      const n = inventory.slots.length;
+      for (let i = 1; i < n; i++) {
+        const at = (inventory.active + this.wheel * i + n * n) % n;
+        if (!inventory.slots[at]) continue;
+        this.slot = at;
+        break;
+      }
+      this.wheel = 0;
+    }
     const k = this.keys;
     const axis = (pos: string[], neg: string[]) =>
       Number(pos.some((c) => k.has(c))) - Number(neg.some((c) => k.has(c)));
@@ -108,7 +124,7 @@ export class InputManager {
     const out: PlayerInput = {
       moveX, moveY, sprint, crouch: this.crouch, yaw: this.yaw, pitch: this.pitch,
       interactPressed: this.interact, interactHeld: k.has('KeyE'), usePressed: this.use,
-      flashlightPressed: this.flashlight, selectSlot: this.slot === -1 ? 1 - activeSlot : this.slot,
+      flashlightPressed: this.flashlight, selectSlot: this.slot,
     };
     this.interact = this.use = this.flashlight = false;
     this.slot = null;

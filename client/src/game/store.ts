@@ -10,12 +10,14 @@ export interface Caption {
   id: number;
   text: string;
 }
-export type Threat = 'calm' | 'near' | 'alert' | 'searching' | 'hunted';
+export type Threat = 'calm' | 'near' | 'alert' | 'searching' | 'hunted' | 'stunned';
 
 /** Slow-changing state React may render. Per-frame values never go through here. */
 export interface HudState {
   title: string;
   hint: string;
+  /** Optional side job line. */
+  side: string;
   components: number;
   seconds: number;
   health: number;
@@ -30,6 +32,8 @@ export interface HudState {
   flashlight: boolean;
   hidden: boolean;
   compromised: boolean;
+  hasMap: boolean;
+  bigMap: boolean;
   threat: Threat;
   awareness: number;
   toasts: Toast[];
@@ -45,9 +49,9 @@ export interface RoundResult {
 }
 
 export const initialHud: HudState = {
-  title: '', hint: '', components: 0, seconds: 0, health: 3, stamina: 100, exhausted: false, slots: [null, null],
+  title: '', hint: '', side: '', components: 0, seconds: 0, health: 3, stamina: 100, exhausted: false, slots: [null, null, null, null, null],
   activeSlot: 0, prompt: null, slurp: null, room: '', crouching: false, flashlight: true, hidden: false,
-  compromised: false, threat: 'calm', awareness: 0, toasts: [], captions: [], captured: false,
+  compromised: false, hasMap: false, bigMap: false, threat: 'calm', awareness: 0, toasts: [], captions: [], captured: false,
 };
 
 export class HudStore {

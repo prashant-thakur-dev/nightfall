@@ -42,6 +42,7 @@ export const NOISE = {
   vending: { radius: 14, intensity: 0.7 },
   breaker: { radius: 18, intensity: 0.7 },
   consoleTick: { radius: 10, intensity: 0.5 },
+  weapon: { radius: 13, intensity: 0.65 },
   consoleDone: { radius: 60, intensity: 1 },
 };
 
@@ -79,6 +80,10 @@ export const MONSTER = {
   cooldownTime: 3,
   /** After landing a hit it withdraws, blind and deaf, so hits can never be chained. */
   hitCooldownTime: 9,
+  /** After a stun ends, weapons only make it flinch for this long. No stun loops. */
+  stunImmunity: 7,
+  flinch: 0.35,
+  plungerWithdraw: 7,
   withdrawSpeed: 3.2,
   withdrawDistance: 14,
   lungeStart: 1.5,
@@ -92,6 +97,7 @@ export const ITEMS = {
     name: 'Cursed Rubber Duck',
     icon: '🦆',
     description: 'Throw it. It squeaks. Something comes to see why.',
+    charges: 1,
     maxStack: 3,
     cooldown: 1,
   },
@@ -99,9 +105,55 @@ export const ITEMS = {
     name: 'Emergency Noodles',
     icon: '🍜',
     description: 'Restores stamina. Cannot be eaten with dignity, or quietly.',
+    charges: 1,
     maxStack: 3,
     cooldown: 0.6,
   },
+  plunger: {
+    name: 'Regulation Plunger',
+    icon: '🪠',
+    description: 'One good hit sticks it to its face. It will need a moment. And a mirror.',
+    charges: 1,
+    maxStack: 2,
+    cooldown: 0.8,
+  },
+  bat: {
+    name: 'Employee Morale Bat',
+    icon: '🏏',
+    description: 'Knocks it back and stuns it. Good for four hits. Morale not included.',
+    charges: 4,
+    maxStack: 4,
+    cooldown: 0.8,
+  },
+  stapler: {
+    name: 'Staple Gun',
+    icon: '🔫',
+    description: 'Stuns it from a distance. Five staples, and everything hears them.',
+    charges: 5,
+    maxStack: 10,
+    cooldown: 0.7,
+  },
+} as const;
+
+export const KEY_ITEMS = {
+  fuse: {
+    name: 'Spare Fuse',
+    icon: '🔌',
+    description: 'Fits the fuse box in the Electrical Room. Brings the lights back.',
+  },
+  map: {
+    name: 'Facility Map',
+    icon: '🗺️',
+    description: 'Shows the whole floor. Press M to enlarge. Coffee stains are not rooms.',
+  },
+} as const;
+export const PICKUP_INFO = { ...ITEMS, ...KEY_ITEMS };
+
+/** Weapons buy time. Nothing here can kill it. */
+export const WEAPONS = {
+  plunger: { range: 2.5, melee: true, stun: 3.5, knock: 0 },
+  bat: { range: 2.5, melee: true, stun: 3, knock: 1.4 },
+  stapler: { range: 14, melee: false, stun: 1.6, knock: 0 },
 } as const;
 
 export const DUCK = {

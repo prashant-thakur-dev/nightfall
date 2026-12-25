@@ -1,10 +1,10 @@
-import { MONSTER } from './config';
-import { dist, hasLineOfSight, type Box } from './collision';
+import { MONSTER, WEAPONS } from './config';
+import { dist, hasLineOfSight, isClearWalk, type Box } from './collision';
 import { PATROL_POINTS } from './map';
 import type { NavGrid } from './nav';
 import { audibility } from './noise';
 import type { Rng } from './rng';
-import type { MonsterState, NoiseEvent, NoiseSource, SimEvent, Vec2 } from './types';
+import type { MonsterState, NoiseEvent, NoiseSource, SimEvent, Vec2, WeaponId } from './types';
 
 export interface MonsterTarget {
   pos: Vec2;
@@ -48,7 +48,13 @@ export class Monster {
   confused = 0;
   windup = 0;
   speed = 0;
+  /** Seconds left stunned by a weapon. Overlays the current state. */
+  stunned = 0;
+  /** A plunger is stuck to its face until it recovers. */
+  plungered = false;
 
+  private immune = 0;
+  private stunnedBy: WeaponId | null = null;
   private goal: Vec2 | null = null;
   private goalScore = 0;
   private goalSource: NoiseSource | 'sight' = 'sight';
@@ -87,6 +93,12 @@ export class Monster {
     this.stateTime += dt;
     this.repathIn -= dt;
     this.speed = 0;
+    this.immune = Math.max(0, this.immune - dt);
+    if (this.stunned > 0) {
+      this.stunned -= dt;
+      if (this.stunned <= 0) this.wake(ctx);
+      return;
+    }
 
     const seen = this.blind ? null : this.sense(dt, ctx);
     if (seen && this.awareness >= 1 && this.state !== 'CHASE') this.enter('CHASE', ctx);
@@ -109,6 +121,50 @@ export class Monster {
         if (this.stateTime >= this.cooldownFor) this.enter('PATROL', ctx);
         break;
     }
+  }
+
+  /** Struck by a weapon from `from`. A recent stun reduces the next one to a flinch. */
+  takeHit(by: WeaponId, from: Vec2, boxes: readonly Box[]): 'stunned' | 'flinch' {
+    const w = WEAPONS[by];
+    const full = this.immune <= 0 || by === 'plunger';
+    this.windup = 0;
+    this.goal = { ...from };
+    this.goalSource = 'sight';
+    if (!full) {
+      this.stunned = Math.max(this.stunned, MONSTER.flinch);
+      this.stunnedBy ??= by;
+      return 'flinch';
+    }
+    this.stunned = w.stun;
+    this.stunnedBy = by;
+    this.immune = w.stun + MONSTER.stunImmunity;
+    if (by === 'plunger') this.plungered = true;
+    const d = dist(this.pos, from);
+    if (w.knock > 0 && d > 0.01) {
+      const to = {
+        x: this.pos.x + ((this.pos.x - from.x) / d) * w.knock,
+        z: this.pos.z + ((this.pos.z - from.z) / d) * w.knock,
+      };
+      if (isClearWalk(this.pos, to, boxes, MONSTER.radius)) this.pos = to;
+    }
+    return 'stunned';
+  }
+
+  /** Come round angry, or, with a plunger on its face, leave to deal with that. */
+  private wake(ctx: MonsterContext): void {
+    const by = this.stunnedBy;
+    this.stunned = 0;
+    this.stunnedBy = null;
+    if (by === 'plunger') {
+      this.withdraw(MONSTER.plungerWithdraw, ctx);
+      this.plungered = true;
+      return;
+    }
+    const goal = this.goal;
+    if (this.state !== 'CHASE') this.enter('CHASE', ctx);
+    this.goal = goal;
+    this.awareness = 1;
+    this.lastSeenAt = ctx.now;
   }
 
   /** Update suspicion and return the closest visible target. */
@@ -144,6 +200,7 @@ export class Monster {
     this.windup = 0;
     this.recover = 0;
     this.blind = false;
+    this.plungered = false;
     if (to === 'SEARCH') this.searchLeft = MONSTER.searchPoints;
     if (to === 'PATROL') this.goal = null;
     if (to === 'COOLDOWN') {

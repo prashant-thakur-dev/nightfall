@@ -14,6 +14,16 @@ Every comedy item needs a useful effect and a cost. It should create a story, no
 | **Foam Finger of Direction** | Wobbles/points toward the nearest required objective when activated. | Only works briefly and makes a faint annoying squeak; it must not point to the monster. | Phase 3. Use objective navigation data, not wallhack information. |
 | **Suspicious Mustache** | Briefly reduces monster detection if player is stationary and outside direct line of sight. | Does nothing during a direct chase; limited duration. | Phase 3. Explain the condition clearly. |
 
+### Weapons (implemented)
+
+| Item | Effect | Trade-off / risk |
+|---|---|---|
+| **Regulation Plunger** | Sticks to the monster's face. It is stunned, then leaves to deal with it. | One use each; needs arm's reach. |
+| **Employee Morale Bat** | Stuns and knocks back. | Four hits; needs arm's reach; loud. |
+| **Staple Gun** | Short stun from up to 14 m. | Five staples, spent even on a miss; loud. |
+
+After a stun the monster only flinches for 7 seconds, except to a plunger. Numbers live in `shared/src/config.ts`.
+
 ## Item tuning guidance
 
 - Start with conservative numbers and tune through playtests; do not pretend the first values are balanced.

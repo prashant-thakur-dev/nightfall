@@ -1,27 +1,29 @@
 import { ITEMS } from './config';
 import type { ItemId } from './types';
 
+export const SLOTS = 5;
+
 export interface Slot {
   item: ItemId;
   count: number;
 }
 
-/** Two stackable slots with a per-item cooldown. No rendering or timing side effects. */
+/** Stackable slots with a per-item cooldown. No rendering or timing side effects. */
 export class Inventory {
-  readonly slots: (Slot | null)[] = [null, null];
+  readonly slots: (Slot | null)[] = Array<Slot | null>(SLOTS).fill(null);
   active = 0;
-  private readyAt: Record<ItemId, number> = { duck: 0, noodles: 0 };
+  private readyAt: Record<ItemId, number> = { duck: 0, noodles: 0, plunger: 0, bat: 0, stapler: 0 };
 
   add(item: ItemId): boolean {
     const existing = this.slots.find((s) => s?.item === item);
     if (existing) {
       if (existing.count >= ITEMS[item].maxStack) return false;
-      existing.count++;
+      existing.count = Math.min(ITEMS[item].maxStack, existing.count + ITEMS[item].charges);
       return true;
     }
     const free = this.slots.indexOf(null);
     if (free < 0) return false;
-    this.slots[free] = { item, count: 1 };
+    this.slots[free] = { item, count: ITEMS[item].charges };
     if (!this.slots[this.active]) this.active = free;
     return true;
   }

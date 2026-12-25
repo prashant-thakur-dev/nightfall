@@ -1,13 +1,15 @@
 import * as THREE from 'three';
-import { ITEMS, NOODLES, PLAYER } from '../../../shared/src/config';
+import { NOODLES, PICKUP_INFO, PLAYER } from '../../../shared/src/config';
+import { hasLineOfSight } from '../../../shared/src/collision';
 import {
   BREAKER_POS, CONSOLE_POS, EXIT_POS, LOCKERS, ROOM_NAMES, WALL_HEIGHT, cellCenter, roomAt,
 } from '../../../shared/src/map';
 import { RoundSim } from '../../../shared/src/round';
-import type { ItemId, PlayerInput, SimEvent, Vec2 } from '../../../shared/src/types';
+import type { ItemId, PlayerInput, SimEvent, Vec2, WeaponId } from '../../../shared/src/types';
 import type { Settings } from '../app/settings';
 import { AudioManager } from './audio/AudioManager';
 import { InputManager } from './InputManager';
+import { Minimap } from './minimap';
 import type { HudStore, RoundResult, Threat, Toast } from './store';
 import { buildWorld, type WorldView } from './world/buildWorld';
 import { createFlashlight, createItem, createMonster, createPowerCell, type MonsterModel } from './world/models';
@@ -26,7 +28,11 @@ export interface Overlay {
   marker: HTMLElement;
   markerLabel: HTMLElement;
   danger: HTMLElement;
+  map: HTMLCanvasElement;
 }
+const HELD_SCALE: Record<ItemId, number> = { duck: 0.42, noodles: 0.55, plunger: 0.62, bat: 0.62, stapler: 0.75 };
+const isWeapon = (i: ItemId): i is WeaponId => i === 'plunger' || i === 'bat' || i === 'stapler';
+
 type InputSource = (sim: RoundSim) => PlayerInput;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -86,6 +92,14 @@ export class Game {
   private bobAmount = 0;
   private shake = 0;
   private throwAnim = 0;
+  private swingAnim = 0;
+  private swinging: WeaponId | null = null;
+  private minimap!: Minimap;
+  private bigMap = false;
+  private lightsAt = 0;
+  /** Last frame's view of the plunger, so its removal can be heard. */
+  private plungerWorn = false;
+  private buzzIn = 0;
   private vendingShake = 0;
   private doorOpen = 0;
   private toasts: (Toast & { until: number })[] = [];
@@ -116,6 +130,11 @@ export class Game {
         this.callbacks.onPaused('refused');
       }
     };
+    this.input.onMapKey = () => {
+      if (this.sim.hasMap) this.bigMap = !this.bigMap;
+      else this.toast('warn', 'You have not found a map yet', undefined, 2);
+    };
+    this.audio.occluded = (at) => !hasLineOfSight(this.sim.player.pos, at, this.sim.boxes);
     document.addEventListener('visibilitychange', this.onVisibility);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(container);
@@ -131,14 +150,16 @@ export class Game {
     disposeTree(this.scene);
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x030506);
-    this.scene.fog = new THREE.FogExp2(0x04070a, 0.055);
+    this.scene.fog = new THREE.FogExp2(0x070c10, 0.036);
     this.sim = new RoundSim(seed);
+    this.minimap = new Minimap(this.sim);
+    this.bigMap = false;
     this.world = buildWorld(this.sim.closedShutter);
     this.scene.add(this.world.group);
 
-    this.hemi = new THREE.HemisphereLight(0x9fc0cc, 0x2a2018, 0.4);
+    this.hemi = new THREE.HemisphereLight(0xb4ced6, 0x57483a, 1.3);
     this.scene.add(this.hemi);
-    this.spot = new THREE.SpotLight(0xfff0d2, 0, 24, 0.52, 0.65, 1.25);
+    this.spot = new THREE.SpotLight(0xfff0d2, 0, 30, 0.72, 0.85, 1.15);
     this.spot.shadow.mapSize.set(1024, 1024);
     this.spot.shadow.camera.near = 0.3;
     this.spot.shadow.bias = -0.002;
@@ -169,7 +190,7 @@ export class Game {
     for (const p of this.sim.pickups) {
       const g = createItem(p.item);
       g.position.set(p.x, p.y, p.z);
-      g.add(glow(0xffc04a, 0.9));
+      g.add(glow(p.item === 'fuse' || p.item === 'map' ? 0x7dff9a : p.item === 'duck' || p.item === 'noodles' ? 0xffc04a : 0xff7a5a, 1));
       this.items.set(p.id, g);
       this.scene.add(g);
     }
@@ -178,11 +199,14 @@ export class Game {
     this.flashlight = createFlashlight();
     this.flashlight.scale.setScalar(0.8);
     this.hand = new THREE.Group();
-    this.heldModels = { duck: createItem('duck'), noodles: createItem('noodles') };
-    this.heldModels.duck.scale.setScalar(0.42);
+    this.heldModels = {} as Record<ItemId, THREE.Group>;
+    for (const id of Object.keys(HELD_SCALE) as ItemId[]) {
+      const model = createItem(id);
+      model.scale.setScalar(HELD_SCALE[id]);
+      this.heldModels[id] = model;
+      this.hand.add(model);
+    }
     this.heldModels.duck.rotation.y = -0.5;
-    this.heldModels.noodles.scale.setScalar(0.55);
-    this.hand.add(this.heldModels.duck, this.heldModels.noodles);
     // The torch beam starts beside the hands: damp them so they are not blown out.
     for (const part of [this.hand, this.flashlight]) {
       part.traverse((o) => {
@@ -191,7 +215,7 @@ export class Game {
         const m = o.material;
         m.userData.held = true;
         if (part === this.hand) m.emissive.copy(m.color).multiplyScalar(0.3);
-        m.color.multiplyScalar(0.22);
+        m.color.multiplyScalar(0.3);
       });
     }
     this.camera.add(this.flashlight, this.hand);
@@ -199,7 +223,7 @@ export class Game {
 
     this.accumulator = 0;
     this.eye = PLAYER.eye;
-    this.shake = this.throwAnim = this.vendingShake = this.doorOpen = this.bobAmount = 0;
+    this.shake = this.throwAnim = this.swingAnim = this.lightsAt = this.vendingShake = this.doorOpen = this.bobAmount = 0;
     this.toasts = [];
     this.captions = [];
     this.lastStepCaption = -10;
@@ -253,7 +277,7 @@ export class Game {
     this.input.sensitivity = s.sensitivity;
     this.audio.apply(s);
     this.spot.castShadow = !s.lowQuality;
-    this.renderer.toneMappingExposure = 1.15 * s.brightness;
+    this.renderer.toneMappingExposure = 1.35 * s.brightness;
     this.resize();
   }
 
@@ -304,7 +328,7 @@ export class Game {
       while (this.accumulator >= STEP && !this.sim.outcome) {
         this.accumulator -= STEP;
         this.remember();
-        const input = this.inputSource?.(this.sim) ?? this.input.sample(this.sim.inventory.active);
+        const input = this.inputSource?.(this.sim) ?? this.input.sample(this.sim.inventory);
         if (this.inputSource) {
           this.input.yaw = input.yaw;
           this.input.pitch = input.pitch;
@@ -378,16 +402,17 @@ export class Game {
         break;
       case 'component':
         this.removeFrom(this.cells, sim.components.find((c) => c.x === e.x && c.z === e.z)?.id);
-        audio.pickup(false);
-        this.toast('info', `Power cell ${e.count} of 3`, e.count === 3 ? 'Take them to the breaker in the Power Room.' : undefined);
+        audio.pickup('cell');
+        this.toast('info', `Power cell ${e.count} of 3`, e.count === 3 ? 'Take them to the breaker in the Electrical Room.' : undefined);
         break;
       case 'item-pickup': {
         const p = sim.pickups.filter((i) => i.taken && this.items.has(i.id));
         for (const i of p) this.removeFrom(this.items, i.id);
-        audio.pickup(true);
+        const key = e.item === 'fuse' || e.item === 'map';
+        audio.pickup(key ? 'key' : 'item');
         if (e.item === 'duck') audio.squeak(sim.player.pos, 0.35, 0.3);
-        const def = ITEMS[e.item];
-        this.toast('item', `${def.icon} ${def.name}`, e.first ? `${def.description} Left click to use.` : 'Another one. Of course.', e.first ? 6.5 : 2.5);
+        const def = PICKUP_INFO[e.item];
+        this.toast('item', `${def.icon} ${def.name}`, e.first ? key ? def.description : `${def.description} Left click to use.` : 'Another one. Of course.', e.first ? 6.5 : 2.5);
         break;
       }
       case 'denied':
@@ -422,6 +447,33 @@ export class Game {
           chase: 'It is not here for the noodles.', hit: 'Worst lunch break ever.',
           sprint: 'You cannot run with noodles.', manual: 'Noodles saved for later.',
         }[e.reason], 3);
+        break;
+      case 'attack': {
+        this.swinging = e.item;
+        this.swingAnim = 1;
+        if (e.item === 'stapler') {
+          audio.staple();
+          this.shake = this.settings.reducedMotion ? 0 : 0.35;
+        } else audio.whoosh(true);
+        if (e.result === 'miss') break;
+        if (e.item === 'bat') audio.batHit(m);
+        else if (e.item === 'plunger') audio.plungerHit(m);
+        else audio.yelp(m);
+        if (e.item !== 'stapler' && !this.settings.reducedMotion) this.shake = 0.5;
+        if (e.result === 'flinch') this.toast('warn', 'It shrugged that off', 'It is ready for you now. Run!', 2.5);
+        else if (e.item === 'plunger') this.toast('joke', 'Plunged.', 'It needs some time alone with this.', 3.5);
+        else this.toast('info', 'Stunned! Go, go, go', undefined, 2);
+        this.caption(e.item === 'plunger' ? 'THWOP. Muffled outrage' : e.item === 'bat' ? 'TONK' : 'An offended yelp', m);
+        break;
+      }
+      case 'weapon-spent':
+        this.toast('warn', `${PICKUP_INFO[e.item].name} used up`, e.item === 'bat' ? 'Morale is now at an all-time low.' : undefined, 3);
+        break;
+      case 'lights-on':
+        audio.lightsOn();
+        this.lightsAt = this.clock;
+        this.toast('info', 'Lights restored', 'You can see everything. So can it.', 5);
+        this.caption('Fuse sparks. Lights clunk on, room by room');
         break;
       case 'flashlight':
         audio.click();
@@ -469,6 +521,11 @@ export class Game {
         } else if (e.to === 'INVESTIGATE') {
           audio.growl(m, false);
           this.caption('A curious growl', m);
+        } else if (e.to === 'COOLDOWN' && sim.monster.plungered) {
+          this.caption('It stumbles off, tugging at the plunger', m, 3);
+        } else if (e.from === 'COOLDOWN' && e.to === 'PATROL' && this.plungerWorn) {
+          audio.plungerPop(m);
+          this.caption('A distant POP', m);
         } else if (e.from === 'CHASE' && e.to === 'COOLDOWN' && sim.player.invulnerable === 0) {
           this.caption('Wheezing. It is backing off', m);
         } else if (e.from === 'CHASE' && e.to === 'SEARCH') {
@@ -531,7 +588,7 @@ export class Game {
       cam.rotation.set(0.03, 0.36 + Math.sin(t * 0.8) * 0.03, 0, 'YXZ');
       this.monster.root.position.set(24.7, 0, 17.6);
       this.monster.root.rotation.y = Math.PI + 0.1;
-      this.monster.animate(dt, { speed: 0, chasing: false, confused: false, windup: false, awareness: 0 });
+      this.monster.animate(dt, { speed: 0, chasing: false, confused: false, windup: false, awareness: 0, stunned: false, plungered: false });
     } else {
       this.eye = ease(this.eye, p.crouching && p.locker === null ? PLAYER.eyeCrouched : PLAYER.eye, dt, 11);
       const speed = Math.hypot(p.pos.x - this.prev.x, p.pos.z - this.prev.z) / STEP;
@@ -550,7 +607,10 @@ export class Game {
         confused: sim.monster.confused > 0,
         windup: sim.monster.windup > 0 || sim.outcome === 'caught',
         awareness: sim.monster.awareness,
+        stunned: sim.monster.stunned > 0.4,
+        plungered: sim.monster.plungered,
       });
+      this.plungerWorn = sim.monster.plungered;
       if (sim.outcome === 'caught') {
         // Last thing you see: its face, and the name badge.
         const dx = px - mx;
@@ -592,6 +652,8 @@ export class Game {
     this.world.exitDoor.position.y = WALL_HEIGHT / 2 + this.doorOpen * (WALL_HEIGHT - 0.35);
     this.world.exitLamp.color.setHex(sim.exitOpen ? 0x3dff6a : sim.phase === 'UNLOCKING' && this.clock % 0.6 < 0.3 ? 0xffb020 : 0xff3018);
     this.world.breakerLamp.color.setHex(sim.powered ? 0x3dff6a : sim.phase === 'BREAKER' ? 0xffb020 : 0xff3a20);
+    this.world.fuse.visible = sim.lightsOn;
+    this.world.fuseLamp.color.setHex(sim.lightsOn ? 0x3dff6a : sim.hasFuse ? 0xffb020 : 0xff3a20);
     this.world.consoleScreen.color.setHex(sim.powered ? 0xffffff : 0x223333);
 
     if (!attract) {
@@ -601,28 +663,43 @@ export class Game {
         chase: this.mode === 'playing' && sim.monster.state === 'CHASE',
         near: Math.max(0, 1 - d / 13),
         powered: sim.powered,
+        lights: sim.lightsOn,
+        breath: this.mode === 'playing' ? 1 - p.stamina / PLAYER.stamina : 0,
       });
     }
   }
 
   private presentLights(dt: number, mx: number, mz: number, attract: boolean): void {
-    const { powered } = this.sim;
+    const { powered, lightsOn } = this.sim;
     const calm = this.settings.reducedMotion;
-    this.hemi.intensity = ease(this.hemi.intensity, powered ? 0.85 : 0.5, dt, 2);
-    for (const f of this.world.fixtures) {
-      let level = f.emergency ? (powered ? 0.45 : 1) : powered ? 1 : 0.16;
-      if (attract && f.light.position.x > 20 && f.light.position.x < 26) level = 0.8;
+    this.hemi.intensity = ease(this.hemi.intensity, attract ? 0.7 : lightsOn ? 2.7 : powered ? 1.75 : 1.4, dt, lightsOn ? 0.9 : 2);
+    this.buzzIn -= dt;
+    this.world.fixtures.forEach((f, i) => {
+      // Tubes strike one bank after another once the fuse is in.
+      const struck = lightsOn && this.clock - this.lightsAt > 0.5 + (i % 5) * 0.32;
+      let level = f.emergency ? (struck ? 0.35 : 1) : struck ? 1.7 : powered ? 0.8 : 0.5;
+      if (attract) level = f.light.position.x > 20 && f.light.position.x < 26 ? 0.8 : 0.16;
       const t = this.clock + f.seed;
       if (!calm) {
+        const sinceStrike = this.clock - this.lightsAt - 0.5 - (i % 5) * 0.32;
         if (f.emergency) level *= 0.75 + 0.25 * Math.sin(t * 2.2);
-        else if (Math.sin(t * 0.7) > 0.93) level *= Math.sin(t * 37) > 0 ? 1 : 0.25;
+        else if (struck && sinceStrike < 0.6) level *= Math.sin(sinceStrike * 60) > 0 ? 1 : 0.2;
+        // Tired tubes stutter now and then; far less once they have a good fuse.
+        else if (Math.sin(t * 0.7) > (struck ? 0.995 : 0.88)) level *= Math.sin(t * 37) + Math.sin(t * 23) > 0 ? 1.15 : 0.2;
       }
       // Lights fail around the creature: a visual warning that works with the sound off.
       const d = Math.hypot(f.light.position.x - mx, f.light.position.z - mz);
-      if (d < 8) level *= calm ? 0.45 : Math.sin(t * 29) * Math.sin(t * 17.3) > -0.1 ? 0.85 : 0.12;
+      if (d < 8 && !attract) {
+        const dark = calm || Math.sin(t * 29) * Math.sin(t * 17.3) <= -0.1;
+        level *= calm ? 0.5 : dark ? 0.15 : 0.9;
+        if (dark && !calm && this.buzzIn <= 0 && this.mode === 'playing') {
+          this.buzzIn = 0.5 + Math.random();
+          this.audio.buzz(f.light.position);
+        }
+      }
       f.light.intensity = f.base * level;
-      f.bulb.color.setHex(f.emergency ? 0xff4a22 : 0xd8f4f0).multiplyScalar(0.12 + level * 0.88);
-    }
+      f.bulb.color.setHex(f.emergency ? 0xff4a22 : 0xd8f4f0).multiplyScalar(0.12 + Math.min(1, level) * 0.88);
+    });
   }
 
   private presentHands(dt: number, attract: boolean): void {
@@ -635,7 +712,7 @@ export class Game {
     const lens = this.flashlight.getObjectByName('lens');
     if (lens) lens.visible = p.flashlight;
 
-    let level = attract ? 0 : p.flashlight ? 46 : 0;
+    let level = attract ? 0 : p.flashlight ? 58 : 0;
     const d = Math.hypot(monster.pos.x - p.pos.x, monster.pos.z - p.pos.z);
     if (level && d < 6 && !this.settings.reducedMotion && Math.sin(this.clock * 31) * Math.sin(this.clock * 13) > 0.6) level *= 0.4;
     this.spot.intensity = level;
@@ -646,8 +723,13 @@ export class Game {
 
     this.throwAnim = Math.max(0, this.throwAnim - dt * 3.4);
     const held = inventory.held;
-    this.heldModels.duck.visible = held?.item === 'duck' && this.throwAnim < 0.4;
-    this.heldModels.noodles.visible = held?.item === 'noodles';
+    this.swingAnim = Math.max(0, this.swingAnim - dt * 2.9);
+    // A weapon that has just broken stays in the hand until its swing ends.
+    const shown = this.swingAnim > 0 && this.swinging ? this.swinging : held?.item;
+    for (const id of Object.keys(this.heldModels) as ItemId[]) {
+      this.heldModels[id].visible = id === shown && (id !== 'duck' || this.throwAnim < 0.4);
+    }
+    const weapon = shown && isWeapon(shown) ? shown : null;
     this.hand.visible = visible;
     const slurp = p.slurp === null ? 0 : Math.min(1, (NOODLES.duration - p.slurp) * 4);
     const toss = Math.sin(this.throwAnim * Math.PI);
@@ -657,6 +739,25 @@ export class Game {
       lerp(-0.4, -0.38, slurp) - toss * 0.18,
     );
     this.hand.rotation.set(slurp * 0.45, 0, 0);
+    if (!weapon) return;
+    const s = 1 - this.swingAnim;
+    const active = this.swingAnim > 0;
+    if (weapon === 'stapler') {
+      this.hand.position.z += active ? this.swingAnim ** 3 * 0.09 : 0;
+      this.hand.rotation.x = active ? this.swingAnim ** 3 * 0.35 : 0;
+    } else if (weapon === 'bat') {
+      // Wind up over the shoulder, then through and back.
+      const arc = active ? (s < 0.18 ? -s / 0.18 * 0.5 : s < 0.45 ? -0.5 + ((s - 0.18) / 0.27) * 2.1 : 1.6 * (1 - (s - 0.45) / 0.55)) : 0;
+      this.hand.rotation.set(-0.45 - arc * 0.75, 0, -0.25 - arc * 0.95);
+      this.hand.position.y -= 0.06;
+    } else {
+      // The plunger is held cup-first and jabbed.
+      const jab = active ? Math.sin(Math.min(1, s * 1.7) * Math.PI) : 0;
+      this.hand.rotation.set(1.25 + jab * 0.3, 0, -0.3 * (1 - jab));
+      this.hand.position.z -= 0.24 + jab * 0.3;
+      this.hand.position.x += jab * 0.14;
+      this.hand.position.y += 0.02 + jab * 0.08;
+    }
   }
 
   private presentOverlay(mx: number, mz: number): void {
@@ -677,6 +778,7 @@ export class Game {
     } else {
       o.marker.style.opacity = '0';
     }
+    if (sim.hasMap) this.minimap.draw(o.map, sim, this.input.yaw, this.clock);
     // Direction is rounded to 45 degrees: a warning, not a radar.
     const d = Math.hypot(mx - sim.player.pos.x, mz - sim.player.pos.z);
     const strength = sim.monster.state === 'CHASE' ? 1 : Math.max(0, 1 - d / 13) * 0.75;
@@ -695,7 +797,7 @@ export class Game {
         return { title: 'Find 3 power cells', hint: `Traces: ${rooms.join(' · ')}` };
       }
       case 'BREAKER':
-        return { title: 'Restore the breaker', hint: 'Power Room, off the North Corridor' };
+        return { title: 'Restore the breaker', hint: 'Electrical Room, off the North Corridor' };
       case 'SIGNAL':
         return { title: 'Send the signal', hint: 'Signal Control. It will be loud' };
       case 'UNLOCKING':
@@ -707,6 +809,7 @@ export class Game {
 
   private threat(): Threat {
     const m = this.sim.monster;
+    if (m.stunned > 0) return 'stunned';
     if (m.state === 'CHASE') return 'hunted';
     if (m.state === 'INVESTIGATE') return 'alert';
     if (m.state === 'SEARCH') return 'searching';
@@ -720,6 +823,9 @@ export class Game {
     this.captions = this.captions.filter((c) => c.until > this.clock);
     this.store.set({
       ...this.objective(),
+      side: sim.lightsOn ? '' : sim.hasFuse ? 'Side job: fit the fuse in the Electrical Room' : 'Side job: find a fuse to fix the lights',
+      hasMap: sim.hasMap,
+      bigMap: this.bigMap,
       components: sim.stats.components,
       seconds: Math.ceil(sim.timeLeft),
       health: p.health,

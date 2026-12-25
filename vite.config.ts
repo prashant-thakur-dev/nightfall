@@ -8,5 +8,5 @@ export default defineConfig({
   plugins: [react()],
   server: { port: 5173, fs: { allow: ['..'] } },
   build: { outDir: '../dist', emptyOutDir: true, chunkSizeWarningLimit: 900 },
-  test: { root: '.', maxWorkers: 2, include: ['tests/**/*.test.ts'] },
+  test: { root: '.', maxWorkers: 1, include: ['tests/**/*.test.ts'] },
 });

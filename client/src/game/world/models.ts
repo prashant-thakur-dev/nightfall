@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { ItemId } from '../../../../shared/src/types';
-import { badgeTexture } from './textures';
+import type { PickupId } from '../../../../shared/src/types';
+import { badgeTexture, mapTexture } from './textures';
 
 const mat = (color: number, extra: THREE.MeshLambertMaterialParameters = {}) =>
   new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra });
@@ -51,7 +51,68 @@ export function createNoodles(): THREE.Group {
   return g;
 }
 
-export const createItem = (item: ItemId): THREE.Group => (item === 'duck' ? createDuck() : createNoodles());
+/** Stick up, cup down: origin at the grip. */
+export function createPlunger(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.5, 8), mat(0xc08a4a, { emissive: 0x2a1a08 }), 0, 0.3, 0));
+  const rubber = mat(0xc8341f, { emissive: 0x3a0a04, side: THREE.DoubleSide });
+  g.add(mesh(new THREE.CylinderGeometry(0.035, 0.1, 0.1, 12, 1, true), rubber, 0, 0.05, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.04, 12), rubber, 0, 0.11, 0));
+  return g;
+}
+
+function createBat(): THREE.Group {
+  const g = new THREE.Group();
+  const metal = mat(0xb9c4cc, { emissive: 0x20262a });
+  g.add(mesh(new THREE.CylinderGeometry(0.045, 0.022, 0.5, 10), metal, 0, 0.42, 0));
+  g.add(mesh(new THREE.SphereGeometry(0.045, 10, 6), metal, 0, 0.67, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.2, 8), mat(0x22262a, { emissive: 0x0a0a0a }), 0, 0.1, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.02, 8), mat(0x22262a), 0, 0, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0445, 0.038, 0.1, 10), mat(0xe2a21e, { emissive: 0x3a2404 }), 0, 0.5, 0));
+  return g;
+}
+
+/** Barrel points down -z. */
+function createStapler(): THREE.Group {
+  const g = new THREE.Group();
+  const orange = mat(0xe0761a, { emissive: 0x3a1a02 });
+  const dark = mat(0x2a2e32, { emissive: 0x08090a });
+  g.add(mesh(new THREE.BoxGeometry(0.08, 0.09, 0.26), orange, 0, 0.16, -0.02));
+  const grip = mesh(new THREE.BoxGeometry(0.055, 0.17, 0.07), dark, 0, 0.05, 0.05);
+  grip.rotation.x = 0.25;
+  g.add(grip, mesh(new THREE.BoxGeometry(0.05, 0.05, 0.08), mat(0x99a3a8), 0, 0.17, -0.18));
+  const magazine = mesh(new THREE.BoxGeometry(0.035, 0.14, 0.05), mat(0x99a3a8), 0, 0.08, -0.1);
+  magazine.rotation.x = -0.3;
+  g.add(magazine);
+  return g;
+}
+
+function createFuse(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.2, 10), new THREE.MeshBasicMaterial({ color: 0xffd98a }), 0, 0.16, 0));
+  for (const y of [0.05, 0.27]) g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 10), mat(0xb87a3a, { emissive: 0x2a1604 }), 0, y, 0));
+  return g;
+}
+
+function createMap(): THREE.Group {
+  const g = new THREE.Group();
+  const paper = mesh(new THREE.BoxGeometry(0.42, 0.015, 0.3), new THREE.MeshLambertMaterial({ map: mapTexture(), emissive: 0x3a3626 }), 0, 0.16, 0);
+  paper.rotation.x = 0.7;
+  g.add(paper);
+  return g;
+}
+
+export function createItem(item: PickupId): THREE.Group {
+  switch (item) {
+    case 'duck': return createDuck();
+    case 'noodles': return createNoodles();
+    case 'plunger': return createPlunger();
+    case 'bat': return createBat();
+    case 'stapler': return createStapler();
+    case 'fuse': return createFuse();
+    case 'map': return createMap();
+  }
+}
 
 export function createPowerCell(): THREE.Group {
   const g = new THREE.Group();
@@ -92,6 +153,8 @@ export interface MonsterPose {
   confused: boolean;
   windup: boolean;
   awareness: number;
+  stunned: boolean;
+  plungered: boolean;
 }
 
 /** Original creature: 2.5 m of wrong proportions, still wearing a staff name badge. */
@@ -135,6 +198,23 @@ export function createMonster(): MonsterModel {
     head.add(mesh(new THREE.SphereGeometry(0.022, 6, 5), eyeMat, s * 0.07, 0.03, -0.185));
   }
 
+  const plunger = createPlunger();
+  plunger.position.set(0, -0.02, -0.2);
+  plunger.rotation.x = -Math.PI / 2;
+  plunger.scale.setScalar(1.25);
+  plunger.visible = false;
+  head.add(plunger);
+  // Classic
+  const stars = new THREE.Group();
+  stars.position.y = 0.34;
+  const starMat = new THREE.MeshBasicMaterial({ color: 0xffd94a });
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    stars.add(mesh(new THREE.OctahedronGeometry(0.035), starMat, Math.cos(a) * 0.28, 0, Math.sin(a) * 0.28));
+  }
+  stars.traverse((o) => { o.castShadow = false; });
+  head.add(stars);
+
   const limb = (len: number, r: number, x: number, y: number, parent: THREE.Object3D) => {
     const upper = new THREE.Group();
     upper.position.set(x, y, 0);
@@ -160,6 +240,7 @@ export function createMonster(): MonsterModel {
   let phase = 0;
   let reach = 0;
   let tilt = 0;
+  let daze = 0;
   let time = 0;
   const ease = (from: number, to: number, dt: number, rate: number) => from + (to - from) * (1 - Math.exp(-rate * dt));
 
@@ -170,6 +251,11 @@ export function createMonster(): MonsterModel {
       phase += s.speed * dt * 2.1;
       const swing = Math.min(0.75, s.speed * 0.26);
       reach = ease(reach, s.windup ? 2.5 : s.chasing ? 1.45 : 0.12, dt, s.windup ? 14 : 6);
+      daze = ease(daze, s.stunned ? 1 : 0, dt, s.stunned ? 16 : 4);
+      stars.visible = s.stunned;
+      stars.rotation.y = time * 5;
+      plunger.visible = s.plungered;
+      plunger.rotation.z = Math.sin(time * 9) * 0.1 * daze;
       tilt = ease(tilt, s.confused ? 0.85 : 0, dt, 5);
       legs.forEach((l, i) => {
         const a = Math.sin(phase + i * Math.PI);
@@ -177,13 +263,15 @@ export function createMonster(): MonsterModel {
         l.lower.rotation.x = -Math.max(0, -Math.cos(phase + i * Math.PI)) * swing * 1.3;
       });
       arms.forEach((a, i) => {
-        a.upper.rotation.x = reach + Math.sin(phase + (i + 1) * Math.PI) * swing * 0.5;
+        a.upper.rotation.x = reach * (1 - daze) + daze * (s.plungered ? 2.1 : -0.3) + Math.sin(phase + (i + 1) * Math.PI) * swing * 0.5;
         a.upper.rotation.z = (i ? 1 : -1) * (0.13 + Math.sin(time * 1.3 + i) * 0.03);
         a.lower.rotation.x = 0.25 + reach * 0.12;
       });
       body.position.y = 1.25 + Math.abs(Math.sin(phase)) * 0.05 + Math.sin(time * 1.4) * 0.012;
-      body.rotation.x = -(s.chasing ? 0.34 : 0.1);
-      neck.rotation.x = s.chasing ? 0.26 : 0.05;
+      body.rotation.x = -(s.chasing ? 0.34 : 0.1) * (1 - daze) + daze * 0.3;
+      body.rotation.z = Math.sin(time * 3.1) * 0.14 * daze;
+      neck.rotation.x = (s.chasing ? 0.26 : 0.05) + daze * 0.2;
+      neck.rotation.z = Math.sin(time * 4.3) * 0.3 * daze;
       head.rotation.z = tilt + (Math.sin(time * 7.3) > 0.985 ? 0.35 : 0);
       jaw.position.y = -0.24 - (s.chasing ? 0.05 + Math.sin(time * 22) * 0.012 : 0);
       eyeMat.color.setHex(s.chasing ? 0xff2413 : s.awareness > 0.3 ? 0xff7a20 : 0xffa640);

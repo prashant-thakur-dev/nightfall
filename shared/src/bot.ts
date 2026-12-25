@@ -1,5 +1,5 @@
 import { dist, hasLineOfSight } from './collision';
-import { BREAKER_POS, CONSOLE_POS, LOCKERS, PATROL_POINTS, SHUTTERS, cellCenter } from './map';
+import { BREAKER_POS, CONSOLE_POS, FUSEBOX_POS, LOCKERS, PATROL_POINTS, SHUTTERS, cellCenter } from './map';
 import { NavGrid } from './nav';
 import type { RoundSim } from './round';
 import type { PlayerInput, Vec2 } from './types';
@@ -23,8 +23,11 @@ export class Bot {
   private goal(): { at: Vec2 & { y?: number }; interact: boolean } {
     const { sim } = this;
     const p = sim.player.pos;
-    const duck = sim.pickups[0];
-    if (!duck.taken) return { at: { ...duck, y: duck.y + 0.15 }, interact: true };
+    // Exercise the side quest and the tools as well as the main objective.
+    for (const want of [sim.pickups[0], ...sim.pickups.filter((i) => i.item === 'fuse' || i.item === 'map' || i.item === 'bat')]) {
+      if (!want.taken) return { at: { ...want, y: want.y + 0.15 }, interact: true };
+    }
+    if (!sim.lightsOn) return { at: FUSEBOX_POS, interact: true };
     if (sim.phase === 'COLLECT') {
       const left = sim.components.filter((c) => !c.taken).sort((a, b) => dist(a, p) - dist(b, p));
       return { at: left[0], interact: true };
@@ -74,6 +77,15 @@ export class Bot {
     };
     const hunted = m.state === 'CHASE';
     input.sprint = hunted;
+
+    // Cornered: swing, if there is anything to swing.
+    const armed = sim.inventory.slots.findIndex((s) => s && s.item !== 'duck' && s.item !== 'noodles');
+    if (p.locker === null && hunted && armed >= 0 && m.stunned <= 0 && dist(m.pos, p.pos) < 2.4) {
+      input.yaw = Math.atan2(-(m.pos.x - p.pos.x), -(m.pos.z - p.pos.z));
+      if (sim.inventory.active !== armed) input.selectSlot = armed;
+      else input.usePressed = true;
+      return input;
+    }
 
     if (p.locker !== null) {
       this.hiddenFor += dt;

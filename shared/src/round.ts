@@ -1,17 +1,18 @@
-import { DUCK, INTERACT, ITEMS, NOISE, NOODLES, PLAYER, ROUND, VENDING_KICKS } from './config';
+import {
+  DUCK, INTERACT, ITEMS, NOISE, NOODLES, PICKUP_INFO, PLAYER, ROUND, VENDING_KICKS, WEAPONS,
+} from './config';
 import { dist, hasLineOfSight, resolveCircle, type Box } from './collision';
 import { Inventory } from './items';
 import {
-  BREAKER_POS, COMPONENT_SPOTS, CONSOLE_POS, DUCK_FIXED, EXIT_POS, GAGS, ITEM_SPOTS, LOCKERS,
-  MONSTER_SPAWNS, NOODLES_FIXED, PLAYER_SPAWN, SHUTTERS, STATIC_BOXES, cellOf, exitDoorBox, roomAt, shutterBox,
-  tileAt, type Spot,
+  BREAKER_POS, CONSOLE_POS, EXIT_POS, FUSEBOX_POS, GAGS, LOCKERS, MONSTER_SPAWNS, PLAYER_SPAWN, SHUTTERS, SPOTS,
+  STATIC_BOXES, cellOf, exitDoorBox, roomAt, shutterBox, tileAt, type Spot,
 } from './map';
 import { Monster, type MonsterTarget } from './monster';
 import { NavGrid } from './nav';
 import { NoiseField } from './noise';
 import { createRng, shuffled, type Rng } from './rng';
 import type {
-  ItemId, Outcome, Phase, PlayerInput, RoundStats, SimEvent, SlurpCancelReason, Vec2,
+  Outcome, Phase, PickupId, PlayerInput, RoundStats, SimEvent, SlurpCancelReason, Vec2, WeaponId,
 } from './types';
 
 export interface PlayerState {
@@ -40,7 +41,7 @@ export interface ComponentState extends Spot {
 }
 export interface ItemPickup extends Spot {
   id: number;
-  item: ItemId;
+  item: PickupId;
   taken: boolean;
 }
 export interface DuckState {
@@ -57,7 +58,7 @@ export interface DuckState {
   age: number;
 }
 
-type InteractKind = 'component' | 'item' | 'breaker' | 'console' | 'exit' | 'locker' | 'gag';
+type InteractKind = 'component' | 'item' | 'fusebox' | 'breaker' | 'console' | 'exit' | 'locker' | 'gag';
 export interface Interactable extends Spot {
   key: string;
   kind: InteractKind;
@@ -74,6 +75,10 @@ export interface Focus {
   progress: number | null;
 }
 
+/** Dealt out every round, besides the power cells. */
+const TOOLS: readonly PickupId[] = ['duck', 'noodles', 'plunger', 'bat', 'stapler'];
+const EXTRAS: readonly PickupId[] = ['fuse', 'map', 'duck', 'duck', 'noodles', 'plunger'];
+
 export class RoundSim {
   readonly seed: number;
   readonly rng: Rng;
@@ -87,13 +92,18 @@ export class RoundSim {
   readonly monsterNav: NavGrid;
   readonly player: PlayerState;
   readonly stats: RoundStats = {
-    components: 0, hits: 0, chases: 0, ducksThrown: 0, noodlesSlurped: 0, hides: 0, discoveries: [],
+    components: 0, hits: 0, chases: 0, ducksThrown: 0, noodlesSlurped: 0, hides: 0, weaponHits: 0,
+    lightsFixed: false, discoveries: [],
   };
 
   boxes: Box[];
   time = 0;
   phase: Phase = 'COLLECT';
   powered = false;
+  hasFuse = false;
+  hasMap = false;
+  /** The fuse side quest is done: easier to see, and easier to be seen. */
+  lightsOn = false;
   exitOpen = false;
   exitIn = 0;
   outcome: Outcome | null = null;
@@ -116,21 +126,24 @@ export class RoundSim {
     this.monsterNav = new NavGrid({ allowAirlock: false, blocked: [SHUTTERS[this.closedShutter]] });
     this.monster = new Monster(MONSTER_SPAWNS[Math.floor(this.rng() * MONSTER_SPAWNS.length)], this.rng);
 
-    const usedRooms = new Set<string>();
+    const spots = shuffled(SPOTS, this.rng);
+    const take = (ok: (s: Spot) => boolean): Spot => spots.splice(Math.max(0, spots.findIndex(ok)), 1)[0];
+
+    // Power cells go to three different rooms, never the starting one.
+    const usedRooms = new Set<string>(['entry']);
     this.components = [];
-    for (const s of shuffled(COMPONENT_SPOTS, this.rng)) {
-      const room = roomAt(s);
-      if (usedRooms.has(room) || this.components.length >= ROUND.componentsRequired) continue;
-      usedRooms.add(room);
-      this.components.push({ ...s, id: this.components.length, taken: false });
+    while (this.components.length < ROUND.componentsRequired) {
+      const s = take((c) => !usedRooms.has(roomAt(c)));
+      usedRooms.add(roomAt(s));
+      this.components.push({ x: s.x, y: s.y + 0.27, z: s.z, id: this.components.length, taken: false });
     }
 
-    const spots = shuffled(ITEM_SPOTS, this.rng);
-    const placed: [ItemId, Spot][] = [
-      ['duck', DUCK_FIXED], ['noodles', NOODLES_FIXED],
-      ['duck', spots[0]], ['duck', spots[1]], ['noodles', spots[2]],
-    ];
-    this.pickups = placed.map(([item, s], id) => ({ ...s, id, item, taken: false }));
+    // One random tool waits near the start, so nobody sets out empty-handed. The rest go anywhere.
+    const tools = shuffled(TOOLS, this.rng);
+    const starter = take((c) => roomAt(c) === 'entry');
+    const rest = [...tools.slice(1), ...EXTRAS];
+    this.pickups = [{ ...starter, id: 0, item: tools[0], taken: false }];
+    for (const item of rest) this.pickups.push({ ...take(() => true), id: this.pickups.length, item, taken: false });
 
     this.player = {
       pos: { ...PLAYER_SPAWN }, yaw: 0, pitch: 0, crouching: false, sprinting: false, moving: false,
@@ -247,6 +260,7 @@ export class RoundSim {
     for (const i of this.pickups) {
       if (!i.taken) yield { x: i.x, y: i.y + 0.15, z: i.z, key: `item${i.id}`, kind: 'item', index: i.id, slack: 0.45 };
     }
+    if (!this.lightsOn) yield { ...FUSEBOX_POS, key: 'fusebox', kind: 'fusebox', index: 0, slack: 0.7 };
     if (!this.powered) yield { ...BREAKER_POS, key: 'breaker', kind: 'breaker', index: 0, slack: 0.8 };
     if (this.phase !== 'UNLOCKING' && this.phase !== 'ESCAPE') {
       yield { ...CONSOLE_POS, key: 'console', kind: 'console', index: 0, slack: 0.9 };
@@ -335,7 +349,11 @@ export class RoundSim {
         text = 'Take power cell';
         break;
       case 'item':
-        text = `Take ${ITEMS[this.pickups[target.index].item].name}`;
+        text = `Take ${PICKUP_INFO[this.pickups[target.index].item].name}`;
+        break;
+      case 'fusebox':
+        ready = this.hasFuse;
+        text = ready ? 'Fit the fuse' : 'Fuse box: one fuse is missing';
         break;
       case 'breaker':
         ready = left === 0;
@@ -375,12 +393,16 @@ export class RoundSim {
       this.emit({ type: 'component', count: this.stats.components, x: c.x, z: c.z });
     } else if (target.kind === 'item') {
       const it = this.pickups[target.index];
-      if (!this.inventory.add(it.item)) {
+      if (it.item === 'fuse') this.hasFuse = true;
+      else if (it.item === 'map') this.hasMap = true;
+      else if (!this.inventory.add(it.item)) {
         this.emit({ type: 'denied', message: `You cannot carry more ${ITEMS[it.item].name}` });
         return;
       }
       it.taken = true;
       this.emit({ type: 'item-pickup', item: it.item, first: this.discover(it.item) });
+    } else if (target.kind === 'fusebox') {
+      this.fixLights();
     } else if (target.kind === 'locker') {
       this.enterLocker(target.index);
     } else if (target.kind === 'gag') {
@@ -433,6 +455,14 @@ export class RoundSim {
     this.emit({ type: 'hide', entered: false, compromised: false });
   }
 
+  private fixLights(): void {
+    this.hasFuse = false;
+    this.lightsOn = true;
+    this.stats.lightsFixed = true;
+    this.noise.emit(FUSEBOX_POS, NOISE.breaker, 'machine', this.time);
+    this.emit({ type: 'lights-on' });
+  }
+
   private powerOn(): void {
     this.powered = true;
     this.phase = 'SIGNAL';
@@ -479,7 +509,8 @@ export class RoundSim {
       return;
     }
     if (!this.inventory.isReady(held.item, this.time)) return;
-    if (held.item === 'duck') this.throwDuck();
+    if (held.item === 'plunger' || held.item === 'bat' || held.item === 'stapler') this.attack(held.item);
+    else if (held.item === 'duck') this.throwDuck();
     else if (p.stamina >= PLAYER.stamina) this.emit({ type: 'denied', message: 'Stamina is full. Save the noodles' });
     else if (this.monster.state === 'CHASE') this.emit({ type: 'denied', message: 'Not while being chased' });
     else {
@@ -507,6 +538,28 @@ export class RoundSim {
     this.player.slurp = null;
     this.inventory.startCooldown('noodles', this.time);
     this.emit({ type: 'slurp-cancel', reason });
+  }
+
+  /** Melee costs a use only when it connects; every staple fired is gone. */
+  private attack(item: WeaponId): void {
+    const p = this.player;
+    const m = this.monster;
+    const w = WEAPONS[item];
+    this.inventory.startCooldown(item, this.time);
+    const dx = m.pos.x - p.pos.x;
+    const dz = m.pos.z - p.pos.z;
+    const d = Math.max(0.01, Math.hypot(dx, dz));
+    const along = -Math.sin(p.yaw) * dx - Math.cos(p.yaw) * dz;
+    const aimed = w.melee ? along / d > 0.6 : along > 0 && Math.sqrt(Math.max(0, d * d - along * along)) < 0.55;
+    const hit = d <= w.range && aimed && hasLineOfSight(p.pos, m.pos, this.boxes);
+    const result = hit ? m.takeHit(item, p.pos, this.boxes) : 'miss';
+    if (hit) this.stats.weaponHits++;
+    if (hit || !w.melee) {
+      this.noise.emit(p.pos, NOISE.weapon, 'weapon', this.time);
+      this.inventory.consume(item);
+    }
+    this.emit({ type: 'attack', item, result });
+    if (!this.inventory.slots.some((s) => s?.item === item)) this.emit({ type: 'weapon-spent', item });
   }
 
   private throwDuck(): void {
@@ -578,7 +631,7 @@ export class RoundSim {
   private asTarget(): MonsterTarget {
     const p = this.player;
     return {
-      pos: p.pos, crouching: p.crouching, flashlight: p.flashlight,
+      pos: p.pos, crouching: p.crouching, flashlight: p.flashlight || this.lightsOn,
       hidden: p.locker !== null && !p.compromised, invulnerable: p.invulnerable > 0,
     };
   }

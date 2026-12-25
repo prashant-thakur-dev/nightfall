@@ -10,13 +10,14 @@ export const WALL_HEIGHT = 3;
  *   E exit door   X extraction zone   L locker   S shelf   c crate
  *   t table  w counter  k lab cabinet  G generator  s server rack
  *   P pillar  V vending machine  f fridge  B breaker  C signal console
+ *   U fuse box
  */
 export const MAP_ROWS = [
   '#########################',
   '#S.S.SL#t..kk..t#G..G..L#',
   '#......#........%.......#',
   '#S.cc..%..tttt..#B..G..G#',
-  '#......#........#.......#',
+  '#......#........#......U#',
   '##.##.###.####.###.###.##',
   '#.......................#',
   '###.#######..#######.####',
@@ -65,6 +66,7 @@ export const PROPS: Record<string, PropShape> = {
   V: { w: 1.15, d: 0.8, h: 2, oz: -0.58 },
   f: { w: 0.9, d: 0.8, h: 1.9, oz: -0.58 },
   B: { w: 0.35, d: 1.3, h: 2, ox: -0.82 },
+  U: { w: 0.3, d: 0.9, h: 2, ox: 0.84 },
   C: { w: 0.9, d: 1.8, h: 1.2, ox: 0.5 },
 };
 
@@ -140,7 +142,7 @@ export const ROOM_NAMES: Record<RoomId, string> = {
   hall: 'Main Junction',
   storage: 'Storage',
   lab: 'Research Lab',
-  power: 'Power Room',
+  power: 'Electrical Room',
   break: 'Break Room',
   signal: 'Signal Control',
   airlock: 'Airlock',
@@ -174,25 +176,31 @@ const spot = (r: number, c: number, y: number, dx = 0, dz = 0): Spot => {
   return { x: p.x + dx, z: p.z + dz, y };
 };
 
-/** One spot is used per room, three rooms per round. */
-export const COMPONENT_SPOTS: readonly Spot[] = [
-  spot(3, 3, 1.35), spot(1, 4, 0.3),
-  spot(3, 11, 1.15), spot(1, 15, 1.15),
-  spot(9, 4, 1.15),
-  spot(10, 8, 0.3),
-  spot(11, 23, 0.3, 0.4, 0.4),
-  spot(13, 1, 0.3), spot(6, 1, 0.3),
-];
-
-/** The first duck and first noodles are fixed so every player discovers them. */
-export const DUCK_FIXED = spot(15, 14, 1.1);
-export const NOODLES_FIXED = spot(11, 1, 0.95, 0.3, 0.45);
-export const ITEM_SPOTS: readonly Spot[] = [
-  spot(4, 6, 0, 0.4, 0.4), spot(3, 13, 0.9), spot(2, 23, 0, 0.4), spot(11, 15, 0, 0.4, 0.4),
-  spot(8, 21, 0, 0, -0.4), spot(13, 23, 0, 0.3), spot(17, 9, 0, -0.3, 0.3),
+/**
+ * Every place a pickup may appear; `y` is the surface it rests on. Each round deals power
+ * cells, tools, the fuse and the map onto these at random.
+ */
+export const SPOTS: readonly Spot[] = [
+  // storage
+  spot(3, 3, 1.1), spot(3, 4, 1.1), spot(1, 4, 0), spot(4, 6, 0, 0.4, 0.4), spot(2, 1, 0),
+  // research lab
+  spot(3, 11, 0.9), spot(3, 13, 0.9), spot(1, 15, 0.9), spot(1, 8, 0.9), spot(4, 15, 0, 0.4, 0.4),
+  // electrical room
+  spot(2, 23, 0, 0.4), spot(1, 19, 0), spot(4, 17, 0, -0.3, 0.3),
+  // break room
+  spot(9, 4, 0.9), spot(11, 1, 0.95, 0.3, 0.45), spot(10, 6, 0, 0.3),
+  // main junction
+  spot(10, 8, 0), spot(11, 15, 0, 0.4, 0.4), spot(8, 9, 0, 0, -0.4),
+  // signal control
+  spot(11, 23, 0, 0.4, 0.4), spot(8, 21, 0, 0, -0.4), spot(11, 19, 0),
+  // corridors
+  spot(13, 1, 0), spot(13, 23, 0, 0.3), spot(6, 1, 0), spot(6, 23, 0),
+  // vestibule
+  spot(15, 14, 1.1), spot(17, 10, 1.1), spot(17, 13, 1.1), spot(17, 9, 0, -0.3, 0.3),
 ];
 
 export const BREAKER_POS = spot(3, 17, 1.3, -0.6);
+export const FUSEBOX_POS = spot(4, 23, 1.4, 0.65);
 export const CONSOLE_POS = spot(10, 23, 1.1, 0.1);
 export const EXIT_POS = spot(EXIT_DOOR.r, EXIT_DOOR.c, 1.6);
 
@@ -237,7 +245,7 @@ export interface DoorSign {
 export const DOOR_SIGNS: readonly DoorSign[] = [
   { r: 5, c: 2, label: 'STORAGE', face: 'S' }, { r: 5, c: 5, label: 'STORAGE', face: 'S' },
   { r: 5, c: 9, label: 'RESEARCH LAB', face: 'S' }, { r: 5, c: 14, label: 'RESEARCH LAB', face: 'S' },
-  { r: 5, c: 18, label: 'POWER', face: 'S' }, { r: 5, c: 22, label: 'POWER', face: 'S' },
+  { r: 5, c: 18, label: 'ELECTRICAL', face: 'S' }, { r: 5, c: 22, label: 'ELECTRICAL', face: 'S' },
   { r: 7, c: 3, label: 'BREAK ROOM', face: 'N' }, { r: 12, c: 5, label: 'BREAK ROOM', face: 'S' },
   { r: 9, c: 7, label: 'BREAK ROOM', face: 'E' }, { r: 9, c: 16, label: 'SIGNAL', face: 'W' },
   { r: 7, c: 20, label: 'SIGNAL', face: 'N' }, { r: 12, c: 18, label: 'SIGNAL', face: 'S' },

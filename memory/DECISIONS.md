@@ -1,7 +1,7 @@
 # Decisions and pitfalls
 
 ## Working on the owner's machine
-- 8 threads, Intel UHD plus GTX 1650. Heavy parallel testing drove the CPU to 100% and made the mouse lag. Run **one** test browser at a time, keep Vitest at 2 workers, and stop dev and preview servers when finished.
+- 8 threads, Intel UHD plus GTX 1650. Heavy parallel testing drove the CPU to 100% and made the mouse lag. Run **one** test browser at a time, keep Vitest at 1 worker, use low process priority (the scripts do this), and stop dev and preview servers when finished.
 - Chrome picks the Intel GPU by default. `--force_high_performance_gpu` selects the NVIDIA one; tests and `PLAY-DEMO.bat` pass it.
 - Git was set up on 2026-12-25, branch `main`. The repository is public: commits must use the no-reply identity already set in this repo's local git config, never a personal email. The owner prefers playing online to running anything locally.
 - Commit messages carry no AI co-author lines (owner preference, 2026-12-25).
@@ -14,6 +14,8 @@
 - `findPath` pushes targets out of walls and furniture by the walker's radius. Without it the monster stalls short of a player hugging furniture.
 - The first duck (vestibule) and first noodles (break room) are fixed spawns so everyone finds them; the rest are random.
 - Point light count is constant. Changing it recompiles every shader and stutters; change intensity instead.
+- New pickup spots go in `SPOTS` in `shared/src/map.ts`; `tests/spots.test.ts` proves each can be reached and picked up.
+- Weapons overlay the monster's state (`stunned`) instead of adding a state, so the five-state machine is unchanged.
 - Oxlint is used instead of ESLint.
 
 ## Testing notes

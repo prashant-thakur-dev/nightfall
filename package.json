@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint client shared tests scripts",
     "test": "vitest run",
-    "check": "sh scripts/check.sh",
+    "check": "node scripts/check.mjs",
     "e2e": "node scripts/e2e.mjs",
     "fps": "node scripts/fps.mjs"
   },

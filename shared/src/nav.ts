@@ -56,7 +56,7 @@ export class NavGrid {
     const to = resolveCircle({ ...target }, radius + 0.02, boxes);
     if (isClearWalk(from, to, boxes, radius) && this.isReachableCell(to)) return [{ ...to }];
     const s = this.nearestOpen(from);
-    const g = this.nearestOpen(to);
+    const g = this.nearestOpen(target);
     const start = s.r * COLS + s.c;
     const goal = g.r * COLS + g.c;
     const cost = new Map<number, number>([[start, 0]]);

@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { ITEMS } from '../../../shared/src/config';
+import { PICKUP_INFO } from '../../../shared/src/config';
 import { GAGS } from '../../../shared/src/map';
-import type { ItemId } from '../../../shared/src/types';
+import type { PickupId } from '../../../shared/src/types';
 import type { Records, Settings } from '../app/settings';
 import type { RoundResult } from '../game/store';
 
@@ -9,7 +9,7 @@ type OpenPanel = (p: 'settings' | 'controls') => void;
 
 const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const LOG: { id: string; label: string }[] = [
-  ...(Object.keys(ITEMS) as ItemId[]).map((id) => ({ id, label: `${ITEMS[id].icon} ${ITEMS[id].name}` })),
+  ...(Object.keys(PICKUP_INFO) as PickupId[]).map((id) => ({ id, label: `${PICKUP_INFO[id].icon} ${PICKUP_INFO[id].name}` })),
   ...GAGS.map((g) => ({ id: g.id, label: g.name[0].toUpperCase() + g.name.slice(1) })),
 ];
 
@@ -56,9 +56,10 @@ export function Briefing({ onStart, onBack }: { onStart: () => void; onBack: () 
       <ol>
         <li><b>Find 3 power cells.</b> They glow blue. The top-left corner lists which rooms.</li>
         <li><b>Restore the breaker,</b> then <b>send the signal.</b> Both are loud.</li>
+        <li><b>Too dark?</b> Find the spare fuse and fit it in the Electrical Room. A map is lying around too. Everything moves each round.</li>
         <li><b>Leave through the airlock</b> before the 6-minute lockdown.</li>
       </ol>
-      <p>Something down here hunts by sight and sound. You cannot fight it. Break its line of sight, sneak, hide in a locker, or give it something more interesting to look at.</p>
+      <p>Something down here hunts by sight and sound. You cannot kill it, but a plunger to the face buys time. Break its line of sight, sneak, hide in a locker, or throw it something interesting.</p>
       <Keys />
       <div className="row">
         <button className="primary" autoFocus onClick={onStart}>Enter the facility</button>
@@ -71,7 +72,7 @@ export function Briefing({ onStart, onBack }: { onStart: () => void; onBack: () 
 function Keys() {
   const keys: [string, string][] = [
     ['W A S D', 'Move'], ['Mouse', 'Look'], ['Shift', 'Sprint (loud)'], ['C', 'Sneak (silent)'], ['E', 'Interact, hide'],
-    ['F', 'Flashlight'], ['Click or Q', 'Use item'], ['1 2 or wheel', 'Switch item'], ['Esc', 'Pause'],
+    ['F', 'Flashlight'], ['Click or Q', 'Use or attack'], ['1 to 5, wheel', 'Switch item'], ['M', 'Enlarge map'], ['Esc', 'Pause'],
   ];
   return <dl className="keys">{keys.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
@@ -131,6 +132,7 @@ function review({ outcome, stats }: RoundResult): string {
     if (stats.noodlesSlurped > 0) return 'Cause of death: lunch.';
     return 'Your badge has been deactivated. So have you.';
   }
+  if (stats.weaponHits >= 3) return 'Kevin has filed a formal complaint about you. HR is on his side.';
   if (stats.hits === 0 && stats.chases === 0) return 'It never knew you were there. Unsettlingly professional.';
   if (stats.ducksThrown >= 2) return 'You solved every problem with a duck. We are promoting the duck.';
   if (stats.noodlesSlurped > 0) return 'Escaped, and well fed. Expense claim denied.';
@@ -146,6 +148,7 @@ export function ResultScreen({ result, records, onAgain, onQuit }: {
   const rows: [string, string | number][] = [
     ['Time', time(result.time)], ['Power cells', `${stats.components} of 3`], ['Times hunted', stats.chases],
     ['Hits taken', stats.hits], ['Ducks deployed', stats.ducksThrown], ['Noodles slurped', stats.noodlesSlurped],
+    ['Hits landed on it', stats.weaponHits], ['Lights fixed', stats.lightsFixed ? 'Yes' : 'No'],
   ];
   return (
     <main className={`screen result ${outcome}`}>

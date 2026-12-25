@@ -6,7 +6,11 @@ export interface Vec2 {
 }
 
 export type MonsterState = 'PATROL' | 'INVESTIGATE' | 'CHASE' | 'SEARCH' | 'COOLDOWN';
-export type ItemId = 'duck' | 'noodles';
+export type WeaponId = 'plunger' | 'bat' | 'stapler';
+export type ItemId = 'duck' | 'noodles' | WeaponId;
+/** Things that are not held: they change the round as soon as they are used or found. */
+export type KeyItemId = 'fuse' | 'map';
+export type PickupId = ItemId | KeyItemId;
 export type Phase = 'COLLECT' | 'BREAKER' | 'SIGNAL' | 'UNLOCKING' | 'ESCAPE';
 export type Outcome = 'escaped' | 'caught' | 'timeout';
 export type GagId = 'incidents' | 'poster' | 'mug' | 'vending' | 'memo' | 'form';
@@ -14,7 +18,7 @@ export type RoomId =
   | 'entry' | 'corridorN' | 'corridorS' | 'hall' | 'storage'
   | 'lab' | 'power' | 'break' | 'signal' | 'airlock';
 
-export type NoiseSource = 'footstep' | 'decoy' | 'slurp' | 'machine' | 'throw';
+export type NoiseSource = 'footstep' | 'decoy' | 'slurp' | 'machine' | 'throw' | 'weapon';
 
 export interface NoiseEvent {
   id: number;
@@ -51,7 +55,10 @@ export type SlurpCancelReason = 'hit' | 'chase' | 'sprint' | 'manual';
 export type SimEvent =
   | { type: 'footstep'; who: 'player' | 'monster'; x: number; z: number; loud: number }
   | { type: 'component'; count: number; x: number; z: number }
-  | { type: 'item-pickup'; item: ItemId; first: boolean }
+  | { type: 'item-pickup'; item: PickupId; first: boolean }
+  | { type: 'attack'; item: WeaponId; result: 'miss' | 'stunned' | 'flinch' }
+  | { type: 'weapon-spent'; item: WeaponId }
+  | { type: 'lights-on' }
   | { type: 'denied'; message: string }
   | { type: 'duck-throw' }
   | { type: 'duck-bounce'; x: number; z: number }
@@ -81,5 +88,7 @@ export interface RoundStats {
   ducksThrown: number;
   noodlesSlurped: number;
   hides: number;
+  weaponHits: number;
+  lightsFixed: boolean;
   discoveries: string[];
 }

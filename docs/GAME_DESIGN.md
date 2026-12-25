@@ -53,6 +53,9 @@ The creature's origin should remain mysterious in the first version. Do not over
 
 - Three power components are required. Place them in a clearly marked breaker or power panel.
 - Activating the breaker changes lighting/audio and enables the signal console.
+- **Side quest:** the lights are poor until the player finds the spare fuse and fits it in the Electrical Room. This brightens every room, and lets the monster see as far as if the flashlight were always on. It never blocks the mission.
+- **Map:** a findable map shows a minimap for that round only. It shows rooms, lockers and objectives, never the monster or loose items.
+- **Random placement:** power cells, tools, fuse and map are dealt onto about 30 spots each round. One random tool is always in the starting room.
 - The signal console has a short interaction sequence with feedback and can create a noise event.
 - Activating the console opens/unlocks the exit after a brief, communicated delay.
 - The exit is a clear volume/trigger area. A valid escape requires the player to enter it while the exit is active.
@@ -66,7 +69,8 @@ The creature's origin should remain mysterious in the first version. Do not over
 - **Lockers:** E hides the player. It works unless the monster was watching them get in.
 - **Health:** three hits end the round. After any hit the monster withdraws to a distant point for 9 seconds, so hits cannot chain.
 - Use a modest stamina system only if it improves decisions. Sprinting drains stamina; standing/walking restores it.
-- Health/downed/revive mechanics are optional for first slice. Do not add complex combat; the intended response to the monster is avoidance, hiding and distraction.
+- Health/downed/revive mechanics are optional for first slice.
+- **Weapons (revised 2026-12-25 at the owner's request):** a plunger, a bat and a staple gun stun the monster for a few seconds and have few uses. It cannot be killed. After a stun it only flinches for 7 seconds, so weapons buy an escape and never replace avoidance, hiding and distraction.
 - Prevent motion sickness: adjustable sensitivity, restrained camera shake, optional reduced motion and no unnecessary camera roll.
 
 ## 9. Monster design
@@ -156,7 +160,7 @@ For the event build, progression is cosmetic and session-local:
 ## 16. Non-goals for the first event build
 
 - Huge open world or multiple facilities.
-- PvP combat or guns.
+- PvP combat, lethal weapons or killing the monster.
 - Voice chat or social account system.
 - More than one monster archetype.
 - Complex crafting, skill trees or long-term economy.

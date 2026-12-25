@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ITEMS, MONSTER, NOODLES, PLAYER, ROUND } from '../shared/src/config';
-import { resolveCircle } from '../shared/src/collision';
+import { ITEMS, MONSTER, NOODLES, PLAYER, ROUND, WEAPONS } from '../shared/src/config';
 import { Inventory } from '../shared/src/items';
-import { BREAKER_POS, CONSOLE_POS, LOCKERS, cellCenter, roomAt } from '../shared/src/map';
+import { BREAKER_POS, CONSOLE_POS, FUSEBOX_POS, LOCKERS, cellCenter, cellOf, roomAt } from '../shared/src/map';
 import { RoundSim } from '../shared/src/round';
 import type { PlayerInput, SimEvent, Vec2 } from '../shared/src/types';
 
@@ -26,6 +25,12 @@ function face(sim: RoundSim, at: Vec2 & { y: number }, from: Vec2): Partial<Play
   const d = Math.hypot(at.x - from.x, at.z - from.z);
   return { yaw: Math.atan2(-(at.x - from.x), -(at.z - from.z)), pitch: Math.atan2(at.y - PLAYER.eye, d) };
 }
+/** Centre of a neighbouring open cell. */
+function beside(sim: RoundSim, at: Vec2): Vec2 {
+  const { r, c } = cellOf(at);
+  const [dr, dc] = [[0, 1], [0, -1], [1, 0], [-1, 0]].find(([a, b]) => sim.monsterNav.isOpen(r + a, c + b))!;
+  return cellCenter(r + dr, c + dc);
+}
 const atBreaker = { x: BREAKER_POS.x + 1.3, z: BREAKER_POS.z };
 const atConsole = { x: CONSOLE_POS.x - 1.3, z: CONSOLE_POS.z };
 
@@ -41,7 +46,7 @@ describe('objectives', () => {
     expect(sim.phase).toBe('COLLECT');
 
     for (const c of sim.components) {
-      const l = face(sim, c, resolveCircle({ x: c.x, z: c.z }, 0.5, sim.boxes));
+      const l = face(sim, c, beside(sim, c));
       run(sim, 0.2, idle({ ...l, interactPressed: true }));
     }
     expect(sim.stats.components).toBe(3);
@@ -189,5 +194,100 @@ describe('inventory', () => {
     expect(inv.held?.count).toBe(ITEMS.duck.maxStack);
     for (let i = 0; i < ITEMS.duck.maxStack; i++) expect(inv.consume('duck')).toBe(true);
     expect(inv.consume('duck')).toBe(false);
+  });
+});
+
+describe('random placement', () => {
+  it('puts every kind of pickup in many different rooms, without overlaps', () => {
+    const rooms: Record<string, Set<string>> = {};
+    for (let seed = 0; seed < 120; seed++) {
+      const sim = new RoundSim(seed);
+      const all = [...sim.components, ...sim.pickups];
+      expect(new Set(all.map((p) => `${p.x},${p.z}`)).size).toBe(all.length);
+      expect(sim.pickups.filter((p) => p.item === 'fuse').length).toBe(1);
+      expect(sim.pickups.filter((p) => p.item === 'map').length).toBe(1);
+      expect(roomAt(sim.pickups[0])).toBe('entry');
+      for (const p of sim.pickups) (rooms[p.item] ??= new Set()).add(roomAt(p));
+      for (const c of sim.components) (rooms.cell ??= new Set()).add(roomAt(c));
+    }
+    for (const [item, seen] of Object.entries(rooms)) expect(seen.size, item).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe('fuse and map', () => {
+  it('needs the fuse to fix the lights, once, and a new round loses both', () => {
+    const sim = quiet();
+    const look = face(sim, FUSEBOX_POS, { x: FUSEBOX_POS.x - 1.2, z: FUSEBOX_POS.z });
+    let ev = run(sim, 0.1, idle({ ...look, interactPressed: true }));
+    expect(ev.some((e) => e.type === 'denied')).toBe(true);
+    expect(sim.lightsOn).toBe(false);
+    for (const item of ['fuse', 'map']) {
+      const p = sim.pickups.find((i) => i.item === item)!;
+      const l = face(sim, { ...p, y: p.y + 0.15 }, beside(sim, p));
+      run(sim, 0.05, idle({ ...l, interactPressed: true }));
+    }
+    expect([sim.hasFuse, sim.hasMap]).toEqual([true, true]);
+    ev = run(sim, 0.1, idle({ ...face(sim, FUSEBOX_POS, { x: FUSEBOX_POS.x - 1.2, z: FUSEBOX_POS.z }), interactPressed: true }));
+    expect(ev.filter((e) => e.type === 'lights-on').length).toBe(1);
+    expect([sim.lightsOn, sim.hasFuse, sim.phase]).toEqual([true, false, 'COLLECT']);
+    const next = new RoundSim(8);
+    expect([next.lightsOn, next.hasFuse, next.hasMap]).toEqual([false, false, false]);
+  });
+});
+
+describe('weapons', () => {
+  /** Monster 2 m ahead in the south corridor, about to attack. */
+  const duel = (item: 'bat' | 'plunger' | 'stapler', gap = 2) => {
+    const sim = new RoundSim(7);
+    sim.inventory.add(item);
+    sim.player.pos = cellCenter(13, 8);
+    sim.monster.pos = { x: sim.player.pos.x + gap, z: sim.player.pos.z };
+    sim.monster.yaw = Math.PI / 2;
+    sim.monster.state = 'CHASE';
+    return sim;
+  };
+  const aim = idle({ yaw: -Math.PI / 2, usePressed: true });
+
+  it('bat stuns, then only flinches until the immunity passes', () => {
+    const sim = duel('bat');
+    sim.step(DT, aim);
+    expect(sim.drainEvents()).toContainEqual({ type: 'attack', item: 'bat', result: 'stunned' });
+    expect(sim.inventory.held?.count).toBe(ITEMS.bat.charges - 1);
+    const at = { ...sim.monster.pos };
+    run(sim, WEAPONS.bat.stun - 0.3);
+    expect(sim.monster.pos).toEqual(at);
+    sim.player.pos = { x: sim.monster.pos.x - 1.5, z: sim.monster.pos.z };
+    sim.step(DT, aim);
+    expect(sim.drainEvents()).toContainEqual({ type: 'attack', item: 'bat', result: 'flinch' });
+  });
+  it('mashing the bat cannot hold the monster forever', () => {
+    const sim = duel('bat');
+    const ev = run(sim, 40, idle({ yaw: -Math.PI / 2, usePressed: true }));
+    expect(ev.some((e) => e.type === 'weapon-spent')).toBe(true);
+    expect(ev.some((e) => e.type === 'hit')).toBe(true);
+  });
+  it('plunger sticks, and the monster leaves', () => {
+    const sim = duel('plunger');
+    sim.step(DT, aim);
+    expect(sim.monster.plungered).toBe(true);
+    expect(sim.inventory.held).toBeNull();
+    run(sim, WEAPONS.plunger.stun + 0.1);
+    expect(sim.monster.state).toBe('COOLDOWN');
+    expect(run(sim, 3).some((e) => e.type === 'hit')).toBe(false);
+  });
+  it('staples reach across a room but not through walls, and each shot is spent', () => {
+    const sim = duel('stapler', 8);
+    sim.step(DT, aim);
+    expect(sim.monster.stunned).toBeGreaterThan(0);
+    const wall = duel('stapler', 4);
+    wall.monster.pos = cellCenter(11, 9);
+    wall.step(DT, idle({ yaw: 0, usePressed: true }));
+    expect(wall.drainEvents()).toContainEqual({ type: 'attack', item: 'stapler', result: 'miss' });
+    expect(wall.inventory.held?.count).toBe(ITEMS.stapler.charges - 1);
+  });
+  it('a melee miss costs nothing', () => {
+    const sim = duel('bat', 6);
+    sim.step(DT, aim);
+    expect(sim.inventory.held?.count).toBe(ITEMS.bat.charges);
   });
 });

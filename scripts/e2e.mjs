@@ -11,7 +11,7 @@ import { chromium } from 'playwright-core';
 
 const DEV = process.env.DEV_URL ?? 'http://localhost:5173';
 const PROD = process.env.PROD_URL ?? 'http://localhost:4173';
-os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
+os.setPriority(os.constants.priority.PRIORITY_LOW);
 mkdirSync('artifacts', { recursive: true });
 
 const assert = (ok, message) => {
@@ -38,7 +38,112 @@ const place = (page, from, at) => sim(page, (g, a) => {
   g.input.pitch = Math.atan2((a.at.y ?? 1.6) - 1.62, d);
 }, { from, at });
 
+/** Move one pickup of a kind to a known place; clear anything already there. */
+const bring = (page, item, to) => sim(page, (g, a) => {
+  const p = g.sim.pickups.find((i) => i.item === a.item && !i.taken);
+  for (const o of g.sim.pickups) if (o !== p && !o.taken && Math.hypot(o.x - a.to.x, o.z - a.to.z) < 1.2) { o.taken = true; g.items.get(o.id).visible = false; }
+  Object.assign(p, a.to, { taken: false });
+  const m = g.items.get(p.id);
+  m.visible = true;
+  m.position.set(a.to.x, a.to.y, a.to.z);
+}, { item, to });
+const CRATE = { x: 29, y: 1.1, z: 31 };
+
 const scenarios = {
+  /** Weapons, fuse quest and map with real input. */
+  async tools(page) {
+    await enter(page);
+    await sim(page, (g) => { const m = g.sim.monster; m.realUpdate = m.update.bind(m); });
+    await calm(page);
+    for (const item of ['map', 'fuse', 'plunger', 'bat', 'stapler']) {
+      await bring(page, item, CRATE);
+      await place(page, { x: 27.4, z: 31 }, { x: 29, y: 1.25, z: 31 });
+      await page.waitForTimeout(200);
+      if (item === 'plunger') await shot(page, 'tool-pickup');
+      await page.keyboard.press('KeyE');
+      await page.waitForTimeout(250);
+    }
+    const got = await sim(page, (g) => ({ map: g.sim.hasMap, fuse: g.sim.hasFuse, slots: g.sim.inventory.slots.filter(Boolean).map((x) => x.item) }));
+    assert(got.map && got.fuse && got.slots.join() === 'plunger,bat,stapler', `pickups: ${JSON.stringify(got)}`);
+    await page.keyboard.press('KeyM');
+    await page.waitForTimeout(300);
+    await shot(page, 'tool-map-big');
+    await page.keyboard.press('KeyM');
+
+    await place(page, { x: 37, z: 7 }, { x: 47, y: 1.4, z: 9 });
+    await page.waitForTimeout(400);
+    await shot(page, 'light-1-before');
+    await place(page, { x: 46.2, z: 9 }, { x: 47.65, y: 1.4, z: 9 });
+    await page.getByText('Fit the fuse').waitFor({ timeout: 3000 });
+    await shot(page, 'light-2-fusebox');
+    await page.keyboard.press('KeyE');
+    await page.waitForTimeout(200);
+    await place(page, { x: 37, z: 7 }, { x: 47, y: 1.4, z: 9 });
+    await page.waitForTimeout(3500);
+    assert(await sim(page, (g) => g.sim.lightsOn), 'fuse turns the lights on');
+    await shot(page, 'light-3-after');
+    await place(page, { x: 29, z: 22.5 }, { x: 18, z: 17 });
+    await page.waitForTimeout(300);
+    await shot(page, 'light-4-hall-after');
+
+    for (const [i, item] of ['plunger', 'bat', 'stapler'].entries()) {
+      await place(page, { x: 14, z: 27 }, { x: 20, z: 27 });
+      await sim(page, (g, gap) => {
+        const m = g.sim.monster;
+        m.pos = { x: 14 + gap, z: 27 }; m.yaw = Math.PI / 2; m.state = 'CHASE'; m.stateTime = 0; m.immune = 0; m.stunned = 0;
+      }, item === 'stapler' ? 5 : 2.1);
+      await page.keyboard.press(`Digit${i + 1}`);
+      await page.waitForTimeout(250);
+      await shot(page, `weapon-${item}-1-held`);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.waitForTimeout(130);
+      await shot(page, `weapon-${item}-2-swing`);
+      await page.waitForTimeout(500);
+      assert(await sim(page, (g) => g.sim.monster.stunned > 0), `${item} stuns`);
+      await shot(page, `weapon-${item}-3-stunned`);
+      await sim(page, (g) => { g.sim.monster.plungered = false; });
+    }
+  },
+
+  /** Render every cue offline and measure it: nothing silent, clipped or wildly unbalanced. */
+  async sound(page) {
+    await page.goto(DEV);
+    const rows = await page.evaluate(async () => {
+      const { AudioManager } = await import('/src/game/audio/AudioManager.ts');
+      const set = { master: 0.8, music: 0.6, effects: 0.9 };
+      const at = { x: 0, z: -3 };
+      const cues = {
+        footstep: (a) => a.footstep(0.5), sprint: (a) => a.footstep(1), monsterStep: (a) => a.monsterStep(at, 0.7), growl: (a) => a.growl(at, false),
+        screech: (a) => a.growl(at, true), confused: (a) => a.confused(at), lunge: (a) => a.lunge(at), hit: (a) => a.hit(), squeak: (a) => a.squeak(at),
+        slurp: (a) => a.slurp(), pickup: (a) => a.pickup('item'), denied: (a) => a.denied(), click: (a) => a.click(), vending: (a) => a.clank(at), locker: (a) => a.locker(),
+        breaker: (a) => a.breaker(), lightsOn: (a) => a.lightsOn(), signal: (a) => a.signal(), exitOpen: (a) => a.exitOpen(), warning: (a) => a.warning(),
+        bat: (a) => a.batHit(at), plunger: (a) => a.plungerHit(at), staple: (a) => a.staple(), win: (a) => a.end(true), lose: (a) => a.end(false), ambience: null,
+      };
+      const out = [];
+      for (const [name, play] of Object.entries(cues)) {
+        const ctx = new OfflineAudioContext(2, 24000 * 3, 24000);
+        const a = new AudioManager(set);
+        a.attach(ctx, play === null);
+        play?.(a);
+        const buf = await ctx.startRendering();
+        const d = buf.getChannelData(0);
+        let peak = 0;
+        let loud = 0;
+        for (let i = 0; i < d.length; i += 2400) {
+          let sum = 0;
+          for (let k = i; k < i + 2400; k++) { peak = Math.max(peak, Math.abs(d[k])); sum += d[k] * d[k]; }
+          loud = Math.max(loud, Math.sqrt(sum / 2400));
+        }
+        out.push({ name, peak, db: 20 * Math.log10(loud || 1e-9) });
+      }
+      return out;
+    });
+    console.log(rows.map((x) => `   ${x.name.padEnd(12)} peak ${x.peak.toFixed(2)}  loudest ${x.db.toFixed(0)} dB`).join('\n'));
+    for (const x of rows) assert(Number.isFinite(x.peak) && x.peak < 1 && x.db > -45, `sound ${x.name} is silent or clips: ${JSON.stringify(x)}`);
+  },
+
+
   /** Every control, with real key and mouse events. */
   async controls(page) {
     await page.goto(DEV);
@@ -83,6 +188,7 @@ const scenarios = {
     await page.keyboard.press('KeyC');
 
     // First discovery: the duck on the vestibule crate.
+    await bring(page, 'duck', CRATE);
     await place(page, { x: 27.4, z: 31 }, { x: 29, y: 1.2, z: 31 });
     await page.getByText('Take Cursed Rubber Duck').waitFor({ timeout: 3000 });
     await shot(page, '06-duck-prompt');
@@ -98,6 +204,7 @@ const scenarios = {
     assert(duck.squeaks >= 2 && duck.held === null, `duck squeaks and is used up: ${JSON.stringify(duck)}`);
 
     // Noodles
+    await bring(page, 'noodles', { x: 3.3, y: 0.95, z: 23.45 });
     await place(page, { x: 3.3, z: 21.6 }, { x: 3.3, y: 1.1, z: 23.45 });
     await page.getByText('Take Emergency Noodles').waitFor({ timeout: 3000 });
     await page.keyboard.press('KeyE');
@@ -178,8 +285,8 @@ const scenarios = {
     await enter(page);
     const seen = [];
     let baseline = null;
-    for (let i = 0; i < 4; i++) {
-      await page.evaluate(() => window.__nightfall.autopilot(true, 8));
+    for (let i = 0; i < 3; i++) {
+      await page.evaluate(() => window.__nightfall.autopilot(true, 12));
       if (i === 1) {
         await page.waitForTimeout(1500);
         await shot(page, 'round-midgame');
@@ -191,7 +298,7 @@ const scenarios = {
       await page.getByRole('button', { name: 'Go again' }).click();
       await page.waitForFunction(() => window.__nightfall.game.sim.time < 2 && document.pointerLockElement !== null);
       await page.evaluate(() => window.__nightfall.autopilot(false));
-      const fresh = await sim(page, (g) => ({ c: g.sim.stats.components, h: g.sim.player.health, d: g.sim.ducks.length, p: g.sim.powered, slots: g.sim.inventory.slots }));
+      const fresh = await sim(page, (g) => ({ c: g.sim.stats.components, h: g.sim.player.health, d: g.sim.ducks.length, p: g.sim.powered || g.sim.lightsOn || g.sim.hasMap || g.sim.hasFuse, slots: g.sim.inventory.slots }));
       assert(fresh.h === 3 && !fresh.p && fresh.c === 0 && fresh.d === 0, `restart is clean: ${JSON.stringify(fresh)}`);
       await page.waitForTimeout(300);
       const mem = await sim(page, (g) => g.memory);
@@ -199,7 +306,7 @@ const scenarios = {
       assert(mem.geometries <= baseline.geometries * 1.15 && mem.textures <= baseline.textures + 4, `leak: ${JSON.stringify({ baseline, mem })}`);
     }
     console.log('   outcomes:', seen.join(', '), 'memory', JSON.stringify(baseline));
-    assert(seen.includes('You escaped'), 'the bot should escape at least once in 4 rounds');
+    assert(seen.includes('You escaped'), 'the bot should escape at least once in 3 rounds');
   },
 
   /** Loss by capture with the real creature, and frame rate. */

@@ -4,7 +4,7 @@ import type { Game } from '../game/Game';
 import type { HudStore, Threat } from '../game/store';
 
 const THREAT: Record<Threat, string> = {
-  calm: 'Quiet', near: 'Something is close', alert: 'It is investigating', searching: 'It is searching', hunted: 'RUN',
+  calm: 'Quiet', near: 'Something is close', alert: 'It is investigating', searching: 'It is searching', hunted: 'RUN', stunned: 'Stunned. Get away',
 };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -13,11 +13,12 @@ export function Hud({ store, game }: { store: HudStore; game: RefObject<Game | n
   const marker = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
   const danger = useRef<HTMLDivElement>(null);
+  const map = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const g = game.current;
     if (!g) return;
-    g.overlay = { marker: marker.current!, markerLabel: label.current!, danger: danger.current! };
+    g.overlay = { marker: marker.current!, markerLabel: label.current!, danger: danger.current!, map: map.current! };
     return () => {
       g.overlay = null;
     };
@@ -34,6 +35,7 @@ export function Hud({ store, game }: { store: HudStore; game: RefObject<Game | n
       <section className="objective" aria-live="polite">
         <h2>{h.title}</h2>
         <p>{h.hint}</p>
+        {h.side && <p className="side">{h.side}</p>}
         <div className="cells" aria-label={`${h.components} of 3 power cells`}>
           {[0, 1, 2].map((i) => <i key={i} className={i < h.components ? 'on' : ''} />)}
         </div>
@@ -43,6 +45,8 @@ export function Hud({ store, game }: { store: HudStore; game: RefObject<Game | n
         <strong className={h.seconds <= 60 ? 'late' : ''}>{clock(h.seconds)}</strong>
         <span>{h.room}</span>
       </section>
+
+      <canvas ref={map} className={`minimap${h.hasMap ? ' found' : ''}${h.bigMap ? ' big' : ''}`} aria-label="Facility map" />
 
       <section className="threat">
         <span className="eye" style={{ '--aware': h.awareness } as React.CSSProperties} />

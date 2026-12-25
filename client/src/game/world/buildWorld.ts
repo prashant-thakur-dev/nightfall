@@ -21,6 +21,8 @@ export interface WorldView {
   exitLamp: THREE.MeshBasicMaterial;
   consoleScreen: THREE.MeshBasicMaterial;
   breakerLamp: THREE.MeshBasicMaterial;
+  fuseLamp: THREE.MeshBasicMaterial;
+  fuse: THREE.Object3D;
   vending: THREE.Object3D;
 }
 
@@ -95,6 +97,8 @@ export function buildWorld(closedShutter: number): WorldView {
   const consoleScreen = new THREE.MeshBasicMaterial({ map: tex.screenTexture(3, '#4be3c1'), color: 0x222222 });
   const serverLed = new THREE.MeshBasicMaterial({ color: 0x2bd0a0 });
   const breakerLamp = new THREE.MeshBasicMaterial({ color: 0xff3a20 });
+  const fuseLamp = new THREE.MeshBasicMaterial({ color: 0xff3a20 });
+  let fuse: THREE.Object3D = group;
   let vending: THREE.Object3D = group;
 
   const buildProp = (p: Prop) => {
@@ -170,6 +174,25 @@ export function buildWorld(closedShutter: number): WorldView {
         const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), breakerLamp);
         lamp.position.set(w / 2, 1.8, 0);
         add(lamp);
+        break;
+      }
+      case 'U': {
+        // Open fuse box: two fuses in place, one gap
+        add(box(0.12, 1.1, d, generator, 0.09, 1.4, 0), box(0.02, 0.95, d - 0.14, darkSteel, 0.02, 1.4, 0));
+        const glow = new THREE.MeshBasicMaterial({ color: 0xffd98a });
+        for (let i = 0; i < 3; i++) {
+          const f = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.3, 8), glow);
+          f.position.set(-0.02, 1.4, -0.24 + i * 0.24);
+          add(f);
+          if (i === 1) fuse = f;
+        }
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), fuseLamp);
+        lamp.position.set(-0.02, 1.8, 0);
+        add(lamp);
+        const label = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.2), new THREE.MeshBasicMaterial({ map: tex.signTexture('LIGHTS', '#2a2408', '#ffd35a') }));
+        label.rotation.y = -Math.PI / 2;
+        label.position.set(0.02, 2.12, 0);
+        add(label);
         break;
       }
       case 'C': {
@@ -273,5 +296,5 @@ export function buildWorld(closedShutter: number): WorldView {
   consoleGlow.position.set(CONSOLE_POS.x - 0.3, 1.6, CONSOLE_POS.z);
   group.add(consoleGlow);
 
-  return { group, fixtures, exitDoor, exitLamp, consoleScreen, breakerLamp, vending };
+  return { group, fixtures, exitDoor, exitLamp, consoleScreen, breakerLamp, fuseLamp, fuse, vending };
 }

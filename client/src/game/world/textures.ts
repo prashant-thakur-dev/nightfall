@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { COLS, ROWS, tileAt } from '../../../../shared/src/map';
 import { createRng } from '../../../../shared/src/rng';
 
 /** Every texture is painted at runtime, so the build ships no third-party image assets. */
@@ -240,6 +241,20 @@ export const vendingTexture = () =>
     g.fillText('— AGAIN —', 0, 36);
     g.restore();
     grime(g, w, h, 61, 20);
+  });
+
+export const mapTexture = () =>
+  paint(256, 184, (g, w, h) => {
+    g.fillStyle = '#e8dcb4';
+    g.fillRect(0, 0, w, h);
+    const s = w / COLS;
+    g.fillStyle = '#7c6a48';
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (tileAt(r, c) === '#') g.fillRect(c * s, r * (h / ROWS), s + 0.5, h / ROWS + 0.5);
+    g.strokeStyle = 'rgba(120,70,20,.5)';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.arc(190, 120, 24, 0, 6);
+    g.stroke();
   });
 
 export const badgeTexture = () =>
