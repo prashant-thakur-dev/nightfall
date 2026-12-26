@@ -32,6 +32,8 @@ export interface HudState {
   crouching: boolean;
   flashlight: boolean;
   hidden: boolean;
+  /** Looking out through the locker door. */
+  slats: boolean;
   compromised: boolean;
   hasMap: boolean;
   bigMap: boolean;
@@ -56,7 +58,7 @@ export interface RoundResult {
 
 export const initialHud: HudState = {
   title: '', hint: '', side: '', components: 0, seconds: 0, health: 3, stamina: 100, exhausted: false, slots: [null, null, null, null, null],
-  activeSlot: 0, prompt: null, slurp: null, room: '', crouching: false, flashlight: true, hidden: false,
+  activeSlot: 0, prompt: null, slurp: null, room: '', crouching: false, flashlight: true, hidden: false, slats: false,
   compromised: false, hasMap: false, bigMap: false, threat: 'calm', awareness: 0, puzzle: null, codes: '', dark: null, toasts: [], captions: [], captured: false,
 };
 

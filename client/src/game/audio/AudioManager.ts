@@ -224,9 +224,9 @@ export class AudioManager {
     this.play(this.pick('giggle', ['giggle', 'laugh']), { gain: 0.5, at, wet: 0.7, max: 4 });
   }
   /** A real scream, close and dry. */
-  scream(): void {
+  scream(voice = this.pick('scream', SCREAMS)): void {
     this.hush();
-    this.play(this.pick('scream', SCREAMS), { gain: 0.85, wet: 0.3, max: 2.4, rate: vary(0.05) });
+    this.play(voice, { gain: 0.85, wet: 0.3, max: 2.4, rate: vary(0.05) });
   }
 
   private noise(ctx: BaseAudioContext, kind: 0 | 1): AudioBuffer {
@@ -752,8 +752,15 @@ export class AudioManager {
   // --------------------------------------------------------------- scares
 
   /** The big one: silence to everything at once. */
-  stinger(): void {
-    this.scream();
+  /** The locker scare: a girl's full scream at your ear, breaking into sobs. */
+  lockerScream(): void {
+    this.hush();
+    this.play('scream-girl', { gain: 0.7, wet: 0.1, max: 2.6 });
+    this.stinger('scream-raw');
+    this.play('girl-ghost', { gain: 0.6, wet: 0.35, delay: 1.3, max: 5, attack: 0.2 });
+  }
+  stinger(voice?: string): void {
+    this.scream(voice);
     for (const [i, f] of [1180, 1251, 1667, 1766, 2490].entries()) {
       this.tone({ type: 'sawtooth', from: f * 0.7, to: f * vary(0.06), dur: 1.1, gain: 0.34, attack: 0.012, soft: 5200, vibrato: { rate: 13 + i * 3, depth: 70 }, wet: 0.5 });
     }

@@ -301,9 +301,13 @@ export class Game {
   scareView(): ScareView {
     const { sim } = this;
     const m = sim.monster;
+    const locker = sim.player.locker === null ? null : LOCKERS[sim.player.locker];
     const near = Math.hypot(m.pos.x - sim.player.pos.x, m.pos.z - sim.player.pos.z) < 7;
     return {
-      pos: sim.player.pos, yaw: this.input.yaw, eye: this.eye, boxes: sim.boxes, busy: sim.busy,
+      pos: locker ? { x: locker.x, z: locker.z + 0.06 } : sim.player.pos, yaw: this.input.yaw, eye: locker ? 1.6 : this.eye,
+      // If the Stalker watched you climb in, that is scare enough.
+      hiding: this.mode === 'playing' && locker !== null && !sim.player.compromised && sim.taken === null,
+      boxes: sim.boxes, busy: sim.busy,
       quiet: this.mode !== 'playing' || near || m.state === 'CHASE' || sim.taken !== null || sim.player.cage !== null
         || sim.player.locker !== null || sim.phase === 'UNLOCKING' || sim.phase === 'ESCAPE',
     };
@@ -427,7 +431,7 @@ export class Game {
 
     this.present(dt);
     this.renderer.render(this.scene, this.camera);
-    this.hudIn = this.sim.puzzle ? 0 : this.hudIn - dt;
+    this.hudIn = this.sim.puzzle || this.scares.inFace ? 0 : this.hudIn - dt;
     if (this.hudIn <= 0 && this.mode !== 'attract') {
       this.hudIn = 0.1;
       this.publish();
@@ -1016,12 +1020,13 @@ export class Game {
       exhausted: p.exhausted,
       slots: sim.inventory.slots.map((s) => (s ? { ...s } : null)),
       activeSlot: sim.inventory.active,
-      prompt: sim.focus ? { text: sim.focus.text, ready: sim.focus.ready, progress: sim.focus.progress } : null,
+      prompt: sim.focus && !this.scares.inFace ? { text: sim.focus.text, ready: sim.focus.ready, progress: sim.focus.progress } : null,
       slurp: p.slurp === null ? null : 1 - p.slurp / NOODLES.duration,
       room: ROOM_NAMES[roomAt(p.pos)],
       crouching: p.crouching,
       flashlight: p.flashlight,
       hidden: p.locker !== null,
+      slats: p.locker !== null && !this.scares.inFace,
       compromised: p.compromised,
       threat: this.threat(),
       awareness: Math.round(sim.monster.awareness * 10) / 10,

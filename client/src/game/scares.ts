@@ -9,6 +9,8 @@ export interface ScareView {
   yaw: number;
   eye: number;
   boxes: readonly Box[];
+  /** Inside a locker, unseen. `pos` and `eye` are then the camera's. */
+  hiding: boolean;
   /** The real creature is too close, or the player is caged, caught or hidden: leave them alone. */
   quiet: boolean;
   /** Hands on a puzzle: sounds only, never cover the panel. */
@@ -24,10 +26,13 @@ export interface ScareHost {
   calm(): boolean;
   enabled(): boolean;
 }
-export type ScareKind = 'jump' | 'watcher' | 'runner' | 'behind' | 'locker' | 'whisper' | 'lights';
+export type ScareKind = 'jump' | 'watcher' | 'runner' | 'behind' | 'locker' | 'whisper' | 'lights' | 'hide';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const JUMP_TIME = 0.75;
+/** In a locker there is nowhere to look away to, so she stays longer. */
+const LOCKER_TIME = 1.15;
+const LOCKER_CHANCE = 0.5;
 /** She starts singing this many seconds before the face may appear. */
 const LEAD = 5;
 
@@ -46,6 +51,12 @@ export class Scares {
   private t = 0;
   private seen = 0;
   private sang = false;
+  private wasHiding = false;
+  /** Seconds until she is in the locker with you. Infinity: not this time. */
+  private lockerIn = Infinity;
+  /** Hides in a row without her. After two, the next is certain. */
+  private safeHides = 0;
+  private sinceLocker = 99;
   private from: Vec2 = { x: 0, z: 0 };
   private to: Vec2 = { x: 0, z: 0 };
 
@@ -66,6 +77,17 @@ export class Scares {
     this.sinceJump += dt;
     // Trails the view by about a second, so slow sideways looks count as much as fast ones.
     this.look += (v.yaw - this.look) * (1 - Math.exp(-0.8 * dt));
+    this.sinceLocker += dt;
+    if (v.hiding !== this.wasHiding) {
+      this.wasHiding = v.hiding;
+      if (this.mode) this.vanish();
+      this.lockerIn = v.hiding ? this.planLocker() : Infinity;
+    }
+    if (v.hiding && this.host.enabled()) {
+      if (this.mode) this.animate(dt, v);
+      else if ((this.lockerIn -= dt) <= 0) this.lockerJump();
+      return;
+    }
     if (v.quiet || !this.host.enabled()) {
       if (this.mode) this.vanish();
       return;
@@ -89,6 +111,29 @@ export class Scares {
     if (!this.trigger(options[Math.floor(Math.random() * options.length)], v)) this.trigger('whisper', v);
   }
 
+  /** No singing, no caption, no need to turn: the only sign is that everything goes quiet. */
+  private planLocker(): number {
+    if (this.sinceLocker < 25 || (this.safeHides < 2 && Math.random() > LOCKER_CHANCE)) {
+      this.safeHides++;
+      return Infinity;
+    }
+    this.host.audio.hush();
+    return rand(2, 9);
+  }
+
+  /** She was in here first. Harmless: it neither hurts nor gives the player away. */
+  private lockerJump(): void {
+    this.lockerIn = Infinity;
+    this.safeHides = this.sinceLocker = this.sinceJump = 0;
+    this.jumpIn = Math.max(this.jumpIn, rand(35, 60));
+    this.sang = false;
+    this.show('jump', { x: 0, z: 0 }, { x: 0, z: 0 });
+    this.log[this.log.length - 1] = 'hide';
+    this.host.audio.lockerScream();
+    this.host.shake(1);
+    this.host.caption('A girl SCREAMS and sobs, in here with you');
+  }
+
   /** From somewhere off to one side: an invitation to turn and look. */
   private sing(v: ScareView): void {
     const a = v.yaw + (Math.random() < 0.5 ? 1 : -1) * rand(1.2, 2.2);
@@ -102,6 +147,9 @@ export class Scares {
     switch (kind) {
       case 'jump':
         return this.jump(v, 1);
+      case 'hide':
+        this.lockerJump();
+        return true;
       case 'watcher':
         for (let i = 0; i < 24; i++) {
           const p = this.point(v, i % 2 ? rand(-1.3, 1.3) : rand(-0.12, 0.12), rand(5.5, 12));
@@ -200,7 +248,7 @@ export class Scares {
       const z = v.pos.z - Math.cos(v.yaw) * d;
       // A still, pretty face for a blink. Then the jaw drops.
       doll.loom({ x: x + rand(-jitter, jitter), z: z + rand(-jitter, jitter) }, v.eye + 0.05 + rand(-jitter, jitter), v.yaw, rand(-jitter, jitter) * 4, this.t > 0.1);
-      if (this.t > JUMP_TIME) {
+      if (this.t > (v.hiding ? LOCKER_TIME : JUMP_TIME)) {
         this.vanish();
         if (!calm) this.host.dim(0.55);
       }

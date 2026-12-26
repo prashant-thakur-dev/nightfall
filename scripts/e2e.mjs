@@ -231,6 +231,56 @@ const scenarios = {
     assert(!(await sim(page, (g) => g.scares.host.doll.root.visible)) && (await sim(page, (g) => g.sim.player.health)) === 3, 'the scare leaves no trace and does no damage');
   },
 
+  /** She can be inside the locker too, without any warning. */
+  async hide(page) {
+    await enter(page);
+    await calm(page);
+    const climbIn = async () => {
+      await place(page, { x: 18, z: 18.2 }, { x: 18, y: 1.3, z: 17 });
+      await sim(page, (g) => {
+        const l = g.sim.player;
+        g.settings.captions = true;
+        // The nearest locker, through the real rules
+        g.sim.enterLocker(0);
+        return l.locker;
+      });
+    };
+    const inside = () => sim(page, (g) => ({ locker: g.sim.player.locker, health: g.sim.player.health, compromised: g.sim.player.compromised, face: g.scares.inFace, plan: g.scares.lockerIn, log: [...g.scares.log] }));
+    const leave = async () => { await sim(page, (g) => g.sim.leaveLocker()); await page.waitForTimeout(150); };
+    await sim(page, (g) => { g.settings.jumpScares = true; g.scares.smallIn = g.scares.jumpIn = 999; g.scares.safeHides = 2; g.scares.log.length = 0; });
+    await climbIn();
+    await page.waitForTimeout(400);
+    let s = await inside();
+    assert(s.plan > 1 && s.plan < 9 && !s.face && !s.log.length, `she waits in silence (${JSON.stringify(s)})`);
+    await shot(page, 'hide-before');
+    // The Stalker right outside does not stop it, and the player does not have to move.
+    await sim(page, (g) => { g.sim.monster.pos = { x: g.sim.player.pos.x + 3, z: g.sim.player.pos.z + 2 }; });
+    await page.waitForFunction(() => window.__nightfall.game.scares.inFace, null, { timeout: 12000 });
+    await page.waitForTimeout(350);
+    await shot(page, 'hide-jump');
+    await page.waitForTimeout(1500);
+    s = await inside();
+    assert(!s.face && s.locker !== null && s.health === 3 && !s.compromised && s.log.join() === 'hide', `still hidden and unhurt (${JSON.stringify(s)})`);
+    await shot(page, 'hide-after');
+    await leave();
+    await climbIn();
+    await page.waitForTimeout(200);
+    assert((await inside()).plan === Infinity, 'never twice in a row');
+    await leave();
+    // Leaving early cancels it; switched off means off.
+    await sim(page, (g) => { g.scares.safeHides = 2; g.scares.sinceLocker = 99; });
+    await climbIn();
+    await page.waitForTimeout(200);
+    assert((await inside()).plan < 10, 'planned again');
+    await leave();
+    assert((await inside()).plan === Infinity, 'leaving cancels it');
+    await sim(page, (g) => { g.settings.jumpScares = false; g.scares.safeHides = 2; g.scares.sinceLocker = 99; });
+    await climbIn();
+    await sim(page, (g) => { g.scares.lockerIn = 0; });
+    await page.waitForTimeout(500);
+    assert(!(await inside()).face, 'Settings switch turns it off');
+  },
+
   /** Render every cue offline and measure it: nothing silent, clipped or wildly unbalanced. */
   async sound(page) {
     await page.goto(DEV);
@@ -243,7 +293,7 @@ const scenarios = {
         screech: (a) => a.growl(at, true), confused: (a) => a.confused(at), lunge: (a) => a.lunge(at), hit: (a) => a.hit(), squeak: (a) => a.squeak(at),
         slurp: (a) => a.slurp(), pickup: (a) => a.pickup('item'), denied: (a) => a.denied(), click: (a) => a.click(), vending: (a) => a.clank(at), locker: (a) => a.locker(),
         breaker: (a) => a.breaker(), lightsOn: (a) => a.lightsOn(), signal: (a) => a.signal(), exitOpen: (a) => a.exitOpen(), warning: (a) => a.warning(),
-        bat: (a) => a.batHit(at), plunger: (a) => a.plungerHit(at), staple: (a) => a.staple(), win: (a) => a.end(true), lose: (a) => a.end(false), stinger: (a) => a.stinger(), whisper: (a) => a.whisper(at), runUp: (a) => a.runUp({ x: 0, z: 0 }, 0),
+        bat: (a) => a.batHit(at), plunger: (a) => a.plungerHit(at), staple: (a) => a.staple(), win: (a) => a.end(true), lose: (a) => a.end(false), stinger: (a) => a.stinger(), lockerScream: (a) => a.lockerScream(), whisper: (a) => a.whisper(at), runUp: (a) => a.runUp({ x: 0, z: 0 }, 0),
         scurry: (a) => a.scurry(at, { x: 4, z: -3 }), powerDip: (a) => a.powerDip(), dragged: (a) => a.dragged(), rattle: (a) => a.rattle(), cageOpen: (a) => a.cageOpen(),
         pad: (a) => a.pad(1), tick: (a) => a.tick(), clunk: (a) => a.clunk(), wrong: (a) => a.wrong(), step: (a) => a.step(), boxOpen: (a) => a.boxOpen(at), boxBeep: (a) => a.boxBeep(at), boom: (a) => a.boom(),
         'song-rosie': (a) => a.play('song-rosie', { gain: 0.5, at, wet: 0.75 }), 'song-ghost': (a) => a.play('song-ghost', { gain: 0.5, at, wet: 0.75 }),
@@ -255,7 +305,7 @@ const scenarios = {
         const ctx = new OfflineAudioContext(2, 24000 * 3, 24000);
         const a = new AudioManager(set);
         a.attach(ctx, play === null);
-        if (/^(song|scream|giggle|laugh|whisper-|girl)/.test(name)) await a.loadSamples();
+        if (/^(song|scream|giggle|laugh|whisper-|girl|locker[S])/.test(name)) await a.loadSamples();
         play?.(a);
         const buf = await ctx.startRendering();
         const d = buf.getChannelData(0);
@@ -435,9 +485,10 @@ const scenarios = {
       seen.push(await page.locator('h1').innerText());
       if (i < 2) await shot(page, `round-result-${i + 1}`);
       await page.waitForTimeout(1300);
+      // Back to normal speed first: at 24x the opening two seconds last 80 ms and can be missed.
+      await page.evaluate(() => window.__nightfall.autopilot(false));
       await page.getByRole('button', { name: 'Go again' }).click();
       await page.waitForFunction(() => window.__nightfall.game.sim.time < 2 && document.pointerLockElement !== null);
-      await page.evaluate(() => window.__nightfall.autopilot(false));
       const fresh = await sim(page, (g) => ({ c: g.sim.stats.components, h: g.sim.player.health, d: g.sim.ducks.length, p: g.sim.powered || g.sim.lightsOn || g.sim.hasMap || g.sim.hasFuse, slots: g.sim.inventory.slots }));
       assert(fresh.h === 3 && !fresh.p && fresh.c === 0 && fresh.d === 0, `restart is clean: ${JSON.stringify(fresh)}`);
     }

@@ -1,7 +1,7 @@
 # Decisions and pitfalls
 
 ## Working on the owner's machine
-- 8 threads, Intel UHD plus GTX 1650. Heavy parallel testing drove the CPU to 100% and made the mouse lag. Run **one** test browser at a time, keep Vitest at 2 workers, use low process priority (the scripts do this), and stop dev and preview servers when finished.
+- 8 threads, Intel UHD plus GTX 1650. Heavy parallel testing drove the CPU to 100% and made the mouse lag. Run **one** test browser at a time (owner repeated this on 2026-12-26), keep Vitest at 2 workers, use low process priority (the scripts do this), and stop dev and preview servers when finished.
 - Chrome picks the Intel GPU by default. `--force_high_performance_gpu` selects the NVIDIA one; tests and `PLAY-DEMO.bat` pass it.
 - Git was set up on 2026-12-25, branch `main`. The repository is public: commits must use the no-reply identity already set in this repo's local git config, never a personal email. The owner prefers playing online to running anything locally.
 - Commit messages carry no AI co-author lines (owner preference, 2026-12-25).
@@ -28,6 +28,7 @@
 
 ## Sound
 - The owner asked for a singing girl and loud screams and linked YouTube videos. Those carry no clear reuse licence and this repo is public, so CC0 recordings from freesound.org are used instead (`CREDITS.md`). Check the licence on each sound's own page before adding more.
+- Locker scare (owner request, 2026-12-26): deliberately has no warning, unlike the big one. 50% per hide, certain after two quiet hides, at least 25 s apart. It works with the Stalker nearby but never reveals or hurts the player.
 - The girl starts singing about 5 s before the big jump scare can fire, then is cut off by the scream.
 
 ## Characters (owner's concept sheet, 2026-12-25)

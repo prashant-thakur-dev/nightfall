@@ -123,7 +123,7 @@ Nine random posters from a set of twelve hang on random walls each round.
 
 ## 11b. Scares
 
-A scare director (`client/src/game/scares.ts`) paces harmless frights: a face that appears when the player turns to look around, figures that stand or run, footsteps behind, whispers, slamming lockers and failing lights. They do no damage, stop while the monster is near or the player is caged or hiding, and never cover an open puzzle. Settings can turn them off, and the briefing warns about them.
+A scare director (`client/src/game/scares.ts`) paces harmless frights: a face that appears when the player turns to look around, figures that stand or run, footsteps behind, whispers, slamming lockers and failing lights. They do no damage, stop while the monster is near or the player is caged, and never cover an open puzzle. Lockers are not a refuge from them: about half the time the Cursed Doll appears inside the locker 2 to 9 seconds after hiding, screaming and sobbing, with no warning. It still does no damage and does not reveal the player, and it is skipped if the Stalker saw them climb in. Settings can turn them off, and the briefing warns about them.
 
 ## 12. Map scope
 

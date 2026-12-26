@@ -29,7 +29,7 @@ export function Hud({ store, game }: { store: HudStore; game: RefObject<Game | n
 
   return (
     <div className={`hud threat-${h.threat}`}>
-      {h.hidden && <div className="slats" />}
+      {h.slats && <div className="slats" />}
       <div className="hurt" key={h.health} data-health={h.health} />
       <div ref={danger} className="danger"><i /></div>
       <div ref={marker} className="marker"><b /><span ref={label} /></div>
